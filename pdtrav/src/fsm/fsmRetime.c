@@ -79,7 +79,9 @@ static void writeCoiShells(
 static Ddi_Varsetarray_t *computeFsmCoiVars(
   Fsm_Mgr_t * fsmMgr,
   Ddi_Bdd_t * p,
-  int maxIter
+  Ddi_Varset_t * extraVars,
+  int maxIter,
+  int verbosityLocal
 );
 static Ddi_Bdd_t *bmcAbstrCheck(
   Ddi_Bddarray_t * delta,
@@ -5393,9 +5395,9 @@ Fsm_RetimeInitStub2Init(
   SeeAlso     []
 ******************************************************************************/
 void
-Fsm_MgrCoiReduction_old(
+FsmMgrCoiReduction(
   Fsm_Mgr_t * fsmMgr,
-  Ddi_Bdd_t * invarspec,
+  Ddi_Varset_t * extraVars,
   int coiLimit,
   char *wrCoi
 )
@@ -5405,8 +5407,9 @@ Fsm_MgrCoiReduction_old(
   Ddi_Vararray_t *pi = Fsm_MgrReadVarI(fsmMgr);
   Ddi_Vararray_t *ps = Fsm_MgrReadVarPS(fsmMgr);
   Ddi_Vararray_t *ns = Fsm_MgrReadVarNS(fsmMgr);
-
-  coi = computeFsmCoiVars(fsmMgr, invarspec, coiLimit);
+  Ddi_Bdd_t *invarspec = Ddi_BddarrayRead(Fsm_MgrReadLambdaBDD(fsmMgr),0);
+  
+  coi = computeFsmCoiVars(fsmMgr, invarspec, extraVars, coiLimit, Fsm_MgrReadVerbosity(fsmMgr));
   if (wrCoi != NULL) {
     writeCoiShells(wrCoi, coi, ps);
   }
@@ -5454,6 +5457,9 @@ Fsm_FsmStructReduction(
   Pdtutil_VerbosityMgr(fsmMgr, Pdtutil_VerbLevelUsrMin_c,
     fprintf(stdout, "Original Delta: Size=%d; #Partitions=%d.\n",
       Ddi_BddarraySize(delta), n));
+
+  substV = Ddi_VararrayAlloc(ddiMgr, 0);
+  substF = Ddi_BddarrayAlloc(ddiMgr, 0);
 
   do {
     addStub = 0;
@@ -5515,6 +5521,10 @@ Fsm_FsmStructReduction(
           if (reached != NULL) {
             Ddi_AigConstrainCubeAcc(reached, lit);
           }
+          Ddi_VararrayInsertLast(substV, pv_i);
+          Ddi_Bdd_t *eqConst = Ddi_BddMakeConstAig(ddiMgr, isOne); 
+          Ddi_BddarrayInsertLast(substF, eqConst);
+          Ddi_Free(eqConst);
           nconst++;
         }
         Ddi_Free(lit);
@@ -5553,7 +5563,13 @@ Fsm_FsmStructReduction(
       fprintf(stdout, "Found %d Constants; ", nconst);
       fprintf(stdout, "Reduced Delta: Size=%d; #Partitions=%d.\n",
         Ddi_BddarraySize(delta), n));
+
+    Ddi_Bdd_t *eq1 = Ddi_BddMakeEq(substV,substF);
+    Fsm_MgrAddLatchEqClassesBDD(fsmMgr,eq1);
+    Ddi_Free(eq1);
   }
+  Ddi_Free(substV);
+  Ddi_Free(substF);
 
   do {
 
@@ -6545,7 +6561,6 @@ addCutLatches(
   return (nc);
 }
 
-
 /**Function********************************************************************
   Synopsis    []
   Description []
@@ -6563,67 +6578,109 @@ fsmCoiReduction(
   Ddi_Vararray_t *ns = Fsm_MgrReadVarNS(fsmMgr);
   Ddi_Bddarray_t *delta = Fsm_MgrReadDeltaBDD(fsmMgr);
   Ddi_Varset_t *dsupp, *stubsupp;
+  Ddi_Vararray_t *psRemoved, *dSuppArray, *varsNew;
   int i, n;
   Ddi_Bddarray_t *initStub = Fsm_MgrReadInitStubBDD(fsmMgr);
+  Ddi_Bdd_t *init = Fsm_MgrReadInitBDD(fsmMgr);
+  Ddi_Mgr_t *ddiMgr = Ddi_ReadMgr(delta);
+  Ddi_Vararray_t *coiVarsA;
 
   n = Ddi_BddarrayNum(delta);
 
-  Pdtutil_VerbosityLocal(Pdtutil_VerbLevelUsrMax_c,
-    Pdtutil_VerbLevelUsrMax_c,
-    fprintf(stdout, "Original Delta: size=%d; #partitions=%d.\n",
+  Pdtutil_VerbosityMgr(fsmMgr, Pdtutil_VerbLevelUsrMin_c,
+    fprintf(stdout, "Original Delta: Size=%d; #Partitions=%d.\n",
       Ddi_BddarraySize(delta), n)
     );
+
+  psRemoved = Ddi_VararrayAlloc(ddiMgr, 0);
+  coiVarsA = Ddi_VararrayMakeFromVarset(coiVars, 1);
+
+  Ddi_VararrayWriteMark(coiVarsA, 1);
 
   for (i = n - 1; i >= 0; i--) {
     Ddi_Var_t *pv_i = Ddi_VararrayRead(ps, i);
     int isConstr = Ddi_VarName(pv_i) != NULL &&
       (strcmp(Ddi_VarName(pv_i), "PDT_BDD_INVAR_VAR$PS") == 0);
-    if (!Ddi_VarInVarset(coiVars, pv_i) && !isConstr) {
-      Ddi_VararrayRemove(ps, i);
-      Ddi_VararrayRemove(ns, i);
-      Ddi_BddarrayRemove(delta, i);
-      Ddi_VararrayInsertLast(pi, pv_i);
+    if (Ddi_VarReadMark(pv_i) == 0 && !isConstr) {
+      Ddi_VararrayWrite(ps, i, NULL);
+      Ddi_VararrayWrite(ns, i, NULL);
+      Ddi_BddarrayWrite(delta, i, NULL);
+      Ddi_VararrayInsertLast(psRemoved, pv_i);
       if (initStub != NULL) {
-        Ddi_BddarrayRemove(initStub, i);
+        Ddi_BddarrayWrite(initStub, i, NULL);
       }
     }
   }
+  Ddi_VararrayRemoveNull(ps);
+  Ddi_VararrayRemoveNull(ns);
+  Ddi_BddarrayRemoveNull(delta);
+  if (initStub != NULL) {
+    Ddi_BddarrayRemoveNull(initStub);
+  }
+
+  Ddi_VararrayWriteMark(coiVarsA, 0);
+  Ddi_Free(coiVarsA);
 
   n = Ddi_BddarrayNum(delta);
 
-  Pdtutil_VerbosityLocal(Pdtutil_VerbLevelUsrMax_c,
-    Pdtutil_VerbLevelUsrMax_c,
+  if (initStub == NULL) {
+    Ddi_Varset_t *proj = Ddi_VarsetMakeFromArray(ps);
+
+    if (Ddi_BddIsMono(init)) {
+      Ddi_BddExistProjectAcc(init, proj);
+    } else {
+      Ddi_AigCubeExistProjectAcc(init, proj);
+    }
+    Ddi_Free(proj);
+  }
+
+  Pdtutil_VerbosityMgr(fsmMgr, Pdtutil_VerbLevelUsrMin_c,
     fprintf(stdout, "Reduced Delta: Size=%d; #Partitions=%d.\n",
-      Ddi_BddarraySize(delta), n)
-    );
+      Ddi_BddarraySize(delta), n));
 
   dsupp = Ddi_BddarraySupp(delta);
   if (initStub != NULL) {
+    Ddi_VarsetSetArray(dsupp);
     stubsupp = Ddi_BddarraySupp(initStub);
+    Ddi_VarsetSetArray(stubsupp);
     Ddi_VarsetUnionAcc(dsupp, stubsupp);
     Ddi_Free(stubsupp);
   }
-  for (i = Ddi_VararrayNum(pi) - 1; i >= 0; i--) {
+
+  dSuppArray = Ddi_VararrayMakeFromVarset(dsupp, 1);
+  Ddi_VararrayWriteMark(dSuppArray, 1);
+
+  for (i = 0; i < Ddi_VararrayNum(pi); i++) {
     Ddi_Var_t *pi_i = Ddi_VararrayRead(pi, i);
 
-    if (!Ddi_VarInVarset(dsupp, pi_i)) {
-      Ddi_VararrayRemove(pi, i);
+    if (Ddi_VarReadMark(pi_i) == 0) {
+      /* not in dsupp */
+      Ddi_VararrayWrite(pi, i, NULL);
     }
   }
-  if (initStub == NULL) {
-    Ddi_Varset_t *proj = Ddi_VarsetMakeFromArray(ps);
-    Ddi_Varset_t *proj_pi = Ddi_VarsetMakeFromArray(pi);
-    Ddi_Bdd_t *init = Fsm_MgrReadInitBDD(fsmMgr);
 
-    Ddi_VarsetUnionAcc(proj, proj_pi);
+  Ddi_VararrayWriteMark(dSuppArray, 0);
+  Ddi_VararrayRemoveNull(pi);
 
-    Ddi_BddExistProjectAcc(init, proj);
-    Ddi_Free(proj);
-    Ddi_Free(proj_pi);
+  Ddi_VararrayWriteMark(psRemoved, 1);
+
+  for (i = 0; i < Ddi_VararrayNum(ps); i++) {
+    Ddi_Var_t *ps_i = Ddi_VararrayRead(ps, i);
+
+    if (Ddi_VarReadMark(ps_i) == 1) {
+      /* in removed */
+      Ddi_VararrayWrite(ps, i, NULL);
+      Ddi_VararrayInsertLast(pi, ps_i);
+    }
   }
-  Ddi_Free(dsupp);
-}
 
+  Ddi_VararrayWriteMark(psRemoved, 0);
+  Ddi_VararrayRemoveNull(ps);
+
+  Ddi_Free(dSuppArray);
+  Ddi_Free(dsupp);
+  Ddi_Free(psRemoved);
+}
 
 /**Function********************************************************************
   Synopsis    []
@@ -6635,7 +6692,9 @@ static Ddi_Varsetarray_t *
 computeFsmCoiVars(
   Fsm_Mgr_t * fsmMgr,
   Ddi_Bdd_t * p,
-  int maxIter
+  Ddi_Varset_t * extraVars,
+  int maxIter,
+  int verbosityLocal
 )
 {
   Ddi_Varsetarray_t *coirings;
@@ -6644,29 +6703,58 @@ computeFsmCoiVars(
   Ddi_Vararray_t *psv;
   Ddi_Vararray_t *nsv;
   Ddi_Varsetarray_t *domain, *range;
-  Ddi_Mgr_t *ddm = Ddi_ReadMgr(p);
-
+  Ddi_Mgr_t *ddiMgr = Ddi_ReadMgr(p);
   int i, j, np;
 
   psv = Fsm_MgrReadVarPS(fsmMgr);
   nsv = Fsm_MgrReadVarNS(fsmMgr);
   delta = Fsm_MgrReadDeltaBDD(fsmMgr);
 
+  coirings = Ddi_VarsetarrayAlloc(ddiMgr, 0);
+
+  Pdtutil_VerbosityLocal(verbosityLocal, Pdtutil_VerbLevelUsrMax_c,
+    fprintf(stdout, "COI Reduction: "));
+
+  np = Ddi_BddarrayNum(delta);
+
+  if (Ddi_BddIsAig(Ddi_BddarrayRead(delta, 0))) {
+    int freeD = 0;
+    Ddi_Varset_t *coi = NULL;
+
+    if (Ddi_BddIsPartConj(Ddi_BddarrayRead(delta, np - 2))) {
+      if (!freeD) {
+        delta = Ddi_BddarrayDup(Fsm_MgrReadDeltaBDD(fsmMgr));
+        freeD = 1;
+      }
+      Ddi_BddSetAig(Ddi_BddarrayRead(delta, np - 2));
+    }
+    coi = Ddi_AigCoi(p, psv, delta);
+    Ddi_VarsetarrayInsertLast(coirings, coi);
+
+    Pdtutil_VerbosityLocal(verbosityLocal, Pdtutil_VerbLevelUsrMin_c,
+      fprintf(stdout,
+        "COI Reduction Performed: Kept %d State Vars out of %d.\n",
+        Ddi_VarsetNum(coi), Ddi_VararrayNum(psv))
+      );
+
+    if (freeD) {
+      Ddi_Free(delta);
+    }
+
+    Ddi_Free(coi);
+    return coirings;
+  }
+
+  Ddi_MgrSiftSuspend(ddiMgr);
+
   ps = Ddi_VarsetMakeFromArray(psv);
   ns = Ddi_VarsetMakeFromArray(nsv);
 
-  coirings = Ddi_VarsetarrayAlloc(ddm, 0);
-
-  Pdtutil_VerbosityLocal(Pdtutil_VerbLevelUsrMax_c,
-    Pdtutil_VerbLevelUsrMax_c, fprintf(stdout, "COI Reduction.\n")
-    );
-
-  np = Ddi_BddarrayNum(delta);
-  domain = Ddi_VarsetarrayAlloc(ddm, np);
-  range = Ddi_VarsetarrayAlloc(ddm, np);
+  domain = Ddi_VarsetarrayAlloc(ddiMgr, np);
+  range = Ddi_VarsetarrayAlloc(ddiMgr, np);
   for (i = 0; i < np; i++) {
     supp = Ddi_BddSupp(Ddi_BddarrayRead(delta, i));
-    Ddi_VarsetIntersectAcc(supp, ps);
+    Ddi_VarsetIntersectAcc(supp, ps);   /* @ */
     Ddi_VarsetarrayWrite(domain, i, supp);
     Ddi_Free(supp);
     supp = Ddi_VarsetMakeFromVar(Ddi_VararrayRead(nsv, i));
@@ -6675,29 +6763,58 @@ computeFsmCoiVars(
   }
 
   cone = Ddi_BddSupp(p);
+  if (extraVars != NULL) {
+    Ddi_VarsetUnionAcc(cone, extraVars);
+  }
+  if (Ddi_VarsetIsArray(cone)) {
+    Ddi_VarsetSetArray(ps);
+  }
   Ddi_VarsetIntersectAcc(cone, ps); /* remove PI vars */
+  if (Ddi_VarsetIsArray(cone)) {
+    Ddi_VarsetSetBdd(cone);
+  }
 
   New = Ddi_VarsetDup(cone);
 
   j = 0;
   while (((j++ < maxIter) || (maxIter <= 0)) && (!Ddi_VarsetIsVoid(New))) {
+    if (Ddi_VarsetIsArray(New)) {
+      Ddi_VarsetSetBdd(New);
+    }
     Ddi_VarsetUnionAcc(cone, New);
     Ddi_VarsetarrayInsertLast(coirings, cone);
     Ddi_VarsetSwapVarsAcc(New, psv, nsv);
-    newnew = Ddi_VarsetVoid(ddm);
+    newnew = Ddi_VarsetVoid(ddiMgr);
+
+    //      fprintf(stdout, "NNN: %d\n", j);
+    //  Ddi_VarsetPrint(New,0,0,stdout);
+
     for (i = 0; i < np; i++) {
       Ddi_Varset_t *common;
 
       supp = Ddi_VarsetarrayRead(range, i);
+      if (Ddi_VarsetIsArray(New)) {
+        Ddi_VarsetSetArray(supp);
+      }
       common = Ddi_VarsetIntersect(supp, New);
+      // fprintf(stdout, "SSS: %d\n", i);
+      // Ddi_VarsetPrint(supp,0,0,stdout);
       if (!Ddi_VarsetIsVoid(common)) {
 #if 0
-        if ((coiSets != NULL) && (coiSets[i] != NULL)) {
-          Ddi_VarsetUnionAcc(cone, coiSets[i]);
+        if ((opt->pre.coiSets != NULL) && (opt->pre.coiSets[i] != NULL)) {
+          Ddi_VarsetUnionAcc(cone, opt->pre.coiSets[i]);
         } else
 #endif
         {
+          //        fprintf(stdout, "CCC: %d\n", i);
+          if (Ddi_VarsetIsArray(Ddi_VarsetarrayRead(domain, i))) {
+            Ddi_VarsetSetArray(newnew);
+          }
+          if (Ddi_VarsetIsArray(newnew)) {
+            Ddi_VarsetSetArray(Ddi_VarsetarrayRead(domain, i));
+          }
           Ddi_VarsetUnionAcc(newnew, Ddi_VarsetarrayRead(domain, i));
+          // Ddi_VarsetPrint(Ddi_VarsetarrayRead(domain,i)),0,0,stdout);
         }
       }
       Ddi_Free(common);
@@ -6705,25 +6822,32 @@ computeFsmCoiVars(
     Ddi_Free(New);
     New = Ddi_VarsetDiff(newnew, cone);
     Ddi_Free(newnew);
-    Pdtutil_VerbosityLocal(Pdtutil_VerbLevelUsrMax_c,
-      Pdtutil_VerbLevelUsrMax_c, fprintf(stdout, ".(%d)", Ddi_VarsetNum(cone));
-      fflush(stdout)
+
+    Pdtutil_VerbosityLocal(verbosityLocal, Pdtutil_VerbLevelUsrMax_c,
+      fprintf(stdout, ".(%d)", Ddi_VarsetNum(cone))
       );
   }
 
-  Pdtutil_VerbosityLocal(Pdtutil_VerbLevelUsrMax_c,
-    Pdtutil_VerbLevelUsrMax_c,
-    fprintf(stdout, "COI Reduction has kept %d State Variables out of %d.\n",
+  Pdtutil_VerbosityLocal(verbosityLocal, Pdtutil_VerbLevelUsrMax_c,
+    fprintf(stdout, "\n")
+    );
+
+  Pdtutil_VerbosityLocal(verbosityLocal, Pdtutil_VerbLevelUsrMin_c,
+    fprintf(stdout, "COI Reduction Performed: Kept %d State Vars out of %d.\n",
       Ddi_VarsetNum(cone), Ddi_VarsetNum(ps))
     );
 
   Ddi_Free(New);
+  Ddi_Free(delta);
   Ddi_Free(domain);
   Ddi_Free(range);
   Ddi_Free(ps);
   Ddi_Free(ns);
 
   Ddi_Free(cone);
+
+  Ddi_MgrSiftResume(ddiMgr);
+
 
   return (coirings);
 
@@ -7176,3 +7300,4 @@ bmcPba(
 
   return (myCone);
 }
+

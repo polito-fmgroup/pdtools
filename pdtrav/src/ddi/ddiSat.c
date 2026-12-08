@@ -110,6 +110,130 @@ Ddi_ClauseAddLiteral(
 }
 
 /**Function********************************************************************
+  Synopsis    [Generate clause from vararray.]
+  Description [Generate clause from vararray.]
+  SideEffects []
+  SeeAlso     []
+******************************************************************************/
+Ddi_Clause_t *
+Ddi_ClauseFromVararray(
+  Ddi_Vararray_t *vA
+)
+{
+  Ddi_Mgr_t *ddm = Ddi_ReadMgr(vA);
+  bAig_Manager_t *bmgr = ddm->aig.mgr;
+  int nVars = Ddi_VararrayNum(vA);
+  Ddi_Clause_t *varClause = Ddi_ClauseAlloc(0,nVars);
+
+  Pdtutil_Assert(DdiAig2CnfIdIsOpen(ddm),"aig2cnfId is closed");
+
+  for (int j=0; j<nVars; j++) {
+    Ddi_Var_t *v_j = Ddi_VararrayRead(vA,j);
+    bAigEdge_t vBaig = Ddi_VarToBaig(v_j);
+    int vCnf = DdiAig2CnfId(bmgr,vBaig);
+    DdiClauseAddLiteral(varClause,vCnf);
+  }
+  return varClause;
+}
+
+/**Function********************************************************************
+  Synopsis    [Keep literals based on variable array.]
+  Description [Keep literals based on variable array.]
+  SideEffects []
+  SeeAlso     []
+******************************************************************************/
+Ddi_Clause_t *
+Ddi_ClauseFilterLits(
+  Ddi_Clause_t *cl,
+  Ddi_Vararray_t *vA
+)
+{
+  Ddi_Mgr_t *ddm = Ddi_ReadMgr(vA);
+  bAig_Manager_t *bmgr = ddm->aig.mgr;
+  int nVars = Ddi_VararrayNum(vA);
+  Ddi_Clause_t *varClause = Ddi_ClauseAlloc(0,nVars);
+
+  Pdtutil_Assert(DdiAig2CnfIdIsOpen(ddm),"aig2cnfId is closed");
+
+  Ddi_VararrayWriteMark(vA,1);
+
+  for (int j=0; j<cl->nLits; j++) {
+    int vj = abs(cl->lits[j]);
+    Pdtutil_Assert(vj<ddm->cnf.cnf2aigSize,"invalid cnf 2 aig");
+    bAigEdge_t baig = ddm->cnf.cnf2aig[vj];
+    Ddi_Var_t *v = Ddi_VarFromBaig(ddm,baig);
+    if (Ddi_VarReadMark(v)==0) continue;
+    DdiClauseAddLiteral(varClause,cl->lits[j]);
+  }
+
+  Ddi_VararrayWriteMark(vA,0);
+
+  return varClause;
+}
+
+/**Function********************************************************************
+  Synopsis    [Generate clause from cube.]
+  Description [Generate clause from cube.]
+  SideEffects []
+  SeeAlso     []
+******************************************************************************/
+Ddi_Clause_t *
+Ddi_ClauseFromAigCube(
+  Ddi_Bdd_t *cube
+)
+{
+  Ddi_Mgr_t *ddm = Ddi_ReadMgr(cube);
+  bAig_Manager_t *bmgr = ddm->aig.mgr;
+  Ddi_Bdd_t *cubePart = Ddi_AigPartitionTop(cube,0);
+  int n = Ddi_BddPartNum(cubePart);
+  Ddi_Clause_t *varClause = Ddi_ClauseAlloc(0,n);
+
+  Pdtutil_Assert(Ddi_BddIsCube(cubePart),"CUBE required");
+
+  for (int i=0; i<n; i++) {
+    Ddi_Bdd_t *p_i = Ddi_BddPartRead(cubePart,i);
+    Ddi_Var_t *v_i = Ddi_BddTopVar(p_i);
+    bAigEdge_t vBaig = Ddi_VarToBaig(v_i);
+    int vCnf = DdiAig2CnfId(bmgr,vBaig);
+    int isCompl = Ddi_BddIsComplement(p_i);
+    DdiClauseAddLiteral(varClause,isCompl?-vCnf:vCnf);
+  }
+  return varClause;
+}
+
+/**Function********************************************************************
+  Synopsis    [Generate cube or aig clause from clause.]
+  Description [Generate cube or aig clause from clause.]
+  SideEffects []
+  SeeAlso     []
+******************************************************************************/
+Ddi_Bdd_t *
+Ddi_ClauseToAig(
+  Ddi_Mgr_t *ddm,
+  Ddi_Clause_t *cl,
+  int andLits,
+  int negLits
+)
+{
+  Ddi_Bdd_t *f = Ddi_BddMakeConstAig(ddm,andLits);
+
+  for (int j=0; j<cl->nLits; j++) {
+    int vj = abs(cl->lits[j]);
+    Pdtutil_Assert(vj<ddm->cnf.cnf2aigSize,"invalid cnf 2 aig");
+    bAigEdge_t baig = ddm->cnf.cnf2aig[vj];
+    Ddi_Var_t *v = Ddi_VarFromBaig(ddm,baig);
+    int neg = negLits^(cl->lits[j]<0);
+    Ddi_Bdd_t *l = Ddi_BddMakeLiteralAig(v, !neg);
+    if (andLits)
+      Ddi_BddAndAcc(f,l);
+    else
+      Ddi_BddOrAcc(f,l);
+    Ddi_Free(l);
+  }
+  return f;
+}
+
+/**Function********************************************************************
   Synopsis    [Alloc Clause]
   Description [Alloc Clause]
   SideEffects []
@@ -4527,6 +4651,186 @@ Ddi_UnderEstimateUnsatCoreByCexGen(
 
   return nKept;
 
+}
+
+/**Function********************************************************************
+  Synopsis    [refine state eq classes]
+  Description [refine state eq classes]
+  SideEffects []
+  SeeAlso     []
+******************************************************************************/
+Ddi_Bdd_t *
+Ddi_UnderEstimateSatCubesWithCexGen(
+  Ddi_Bdd_t *A,
+  Ddi_Bdd_t *B,
+  Ddi_Bdd_t *C,
+  Ddi_Vararray_t *vars,
+  int maxIter,
+  int doGen,
+  int *result
+)
+{
+  Ddi_Mgr_t *ddm = Ddi_ReadMgr(A);
+  int j, jj, Sat, Fail=0, nVars = Ddi_VararrayNum(vars);
+
+  Ddi_SatSolver_t *solver = Ddi_SatSolverAlloc();
+  Ddi_SatSolver_t *solver2 = Ddi_SatSolverAlloc();
+  Ddi_SatSolver_t *solver3 = Ddi_SatSolverAlloc();
+  Ddi_Vararray_t *bVars = Ddi_BddSuppVararray(B);
+  Ddi_Vararray_t *abVars = Ddi_BddSuppVararray(A);
+
+  Pdtutil_VerbLevel_e verbosity = Ddi_MgrReadVerbosity (ddm);
+
+  Ddi_VararrayIntersectAcc(abVars,bVars);
+
+  DdiAig2CnfIdInit(ddm);
+
+  Ddi_Clause_t *BvarsCl = Ddi_ClauseFromVararray(bVars);
+  Ddi_Clause_t *ABvarsCl = Ddi_ClauseFromVararray(abVars);
+  
+  Pdtutil_VerbosityLocalIf(verbosity, Pdtutil_VerbLevelUsrMax_c) {
+      fprintf(dMgrO(ddm), "|cubeUnderGEN:%d,%d|.\n",
+              Ddi_BddSize(A), Ddi_BddSize(B));
+  }
+
+  Ddi_ClauseArray_t *aClauses = Ddi_AigClauses(A,0,NULL);
+  Ddi_ClauseArray_t *bClauses = Ddi_AigClauses(B,0,NULL);
+  Ddi_ClauseArray_t *cClauses = NULL;
+  if (C!=NULL) {
+    Ddi_ClauseArray_t *cClauses = Ddi_AigClauses(C,0,NULL);
+    Ddi_SatSolverAddClauses(solver3,cClauses);
+  }
+
+  Ddi_SatSolverAddClauses(solver,bClauses);
+  Ddi_SatSolverAddClauses(solver,aClauses);
+
+  Ddi_Bdd_t *Bneg = Ddi_BddNot(B);
+  Ddi_ClauseArray_t *bNegClauses = Ddi_AigClauses(Bneg,0,NULL);
+
+  Ddi_SatSolverAddClauses(solver2,bNegClauses);
+
+  Ddi_ClauseArrayFree(aClauses);
+  Ddi_ClauseArrayFree(bClauses);
+  Ddi_ClauseArrayFree(bNegClauses);
+
+  Sat=1;
+  Ddi_Bdd_t *res = Ddi_BddMakePartDisjVoid(ddm);
+
+  int nLitsTot=0, nSatC=0, nLitsTot0=0, nBlockedNeg=0;
+  for (jj=0; (maxIter<0 || jj<maxIter) && Sat; jj++) {
+    /* enumerator */
+    Sat = Ddi_SatSolve(solver,NULL,-1);
+    if (Sat) {
+      Ddi_Clause_t *cex = Ddi_SatSolverGetCexCube(solver,BvarsCl);
+      if (Ddi_SatSolve(solver2,cex,-1)) {
+        // it should be unsat as this is the complement of B
+        Ddi_Bdd_t *cexAig = Ddi_SatSolverGetCexCubeAig(solver,
+			  BvarsCl,bVars);
+        DdiAig2CnfIdClose(ddm);
+        int sat2 = Ddi_AigSatAnd(cexAig,Bneg,0);
+        Ddi_Free(cexAig);
+        Pdtutil_Assert(0,"problem with counterexample");
+      }
+      Ddi_Clause_t *cl = Ddi_SatSolverFinal(solver2,-1);
+      if (Ddi_ClauseNumLits(cl)==0) {
+        /* no refinement possible, give up */
+        Fail = 2;
+        Sat = 0;
+      }
+      else {
+        Ddi_Clause_t *clFiltered = Ddi_ClauseFilterLits(cl,abVars);
+        Ddi_ClauseFree(cl);
+        cl = clFiltered;
+        int nLits0 = cl->nLits;
+        if (doGen) {
+          Ddi_Clause_t *clMin =
+            Ddi_GeneralizeClause(solver2,cl,NULL,0,NULL,0);
+          if (clMin != NULL) {
+            Ddi_ClauseFree(cl);
+            cl = clMin;
+          }
+        }
+
+        /* generalization of complement of assume cube returned */
+        Ddi_SatSolverAddClause(solver,cl);
+
+        int useCube=1;
+        Ddi_Clause_t *clCube = Ddi_ClauseNegLits(cl);
+        if (C!=NULL) {
+          if (Ddi_SatSolve(solver3,clCube,-1)) {
+            nSatC++;
+          }
+          else
+            useCube=0;
+        }
+        if (!Ddi_SatSolve(solver2,clCube,-1)) {
+          nBlockedNeg++;
+          useCube=0;
+        }
+        Ddi_ClauseFree(clCube);
+        if (useCube) {
+          Ddi_Bdd_t *cubeAig = Ddi_ClauseToAig(ddm,cl,1/*and-lits*/,1/*neg-lits*/);
+          Ddi_Bdd_t *cubePart = Ddi_AigPartitionTop(cubeAig,0);        
+          Ddi_BddPartInsertLast(res,cubePart);
+          //        Ddi_BddPartInsertLast(res,cubeAig);
+          Ddi_Free(cubePart);
+          Ddi_Free(cubeAig);
+          nLitsTot += cl->nLits;
+          nLitsTot0 += nLits0;
+        }
+
+        Ddi_ClauseFree(cl);
+      }
+      Ddi_ClauseFree(cex);
+    }
+    else {
+      Fail = 1;
+      Sat = 0;
+    }
+  }
+  Pdtutil_VerbosityLocalIf(verbosity, Pdtutil_VerbLevelUsrMax_c) {
+    int nc = Ddi_BddPartNum(res);
+    if (nc==0)
+      fprintf(dMgrO(ddm), "|cubeUnderGEN: ncubes: %d, avg l(bf gen): %d(%d), checked: %d| block: %d.\n",
+            nc, nLitsTot, nLitsTot0, nSatC, nBlockedNeg);
+    else 
+      fprintf(dMgrO(ddm), "|cubeUnderGEN: ncubes: %d, avg l(bf gen): %d(%d), checked: %d| block: %d.\n",
+            nc, nLitsTot/nc, nLitsTot0/nc, nSatC, nBlockedNeg);
+  }
+  DdiAig2CnfIdClose(ddm);
+
+  Ddi_ClauseFree(BvarsCl);
+
+  Ddi_SatSolverQuit(solver);
+  Ddi_SatSolverQuit(solver2);
+
+  Ddi_Free(Bneg);
+  Ddi_Free(bVars);
+  Ddi_Free(abVars);
+
+  if (Fail==1) {
+    if (result!=NULL) {
+      *result = -1;
+    }
+  }
+  else if (Fail==2) {
+    if (result!=NULL) {
+      *result = -1;
+    }
+  }
+  else if (maxIter>=0 && jj>=maxIter) {
+    /* partial */
+    if (result!=NULL) {
+      *result = 0;
+    }
+  }
+  else {
+    if (result!=NULL) {
+      *result = 1;
+    }
+  }
+
+  return res;
 }
 
 

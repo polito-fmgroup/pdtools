@@ -273,6 +273,7 @@ Trav_MgrInit(
   travMgr->settings.aig.bmcItpRingsPeriod = 0;
   travMgr->settings.aig.bmcTrAbstrPeriod = 0;
   travMgr->settings.aig.bmcTrAbstrInit = 0;
+  travMgr->settings.aig.bmcBwdConstr = 0;
 
   /* bdd */
   travMgr->settings.bdd.fromSelect = Trav_FromSelectCofactor_c;
@@ -5031,6 +5032,9 @@ Trav_MgrSetOptionItem(
     case Pdt_TravBmcTrAbstrInit_c:
       travMgr->settings.aig.bmcTrAbstrInit = optItem.optData.inum;
       break;
+    case Pdt_TravBmcBwdConstr_c:
+      travMgr->settings.aig.bmcBwdConstr = optItem.optData.inum;
+      break;
 
       /* bdd */
     case Pdt_TravFromSelect_c:
@@ -5641,6 +5645,9 @@ Trav_MgrReadOption(
       break;
     case Pdt_TravBmcTrAbstrInit_c:
       *(int *)optRet = travMgr->settings.aig.bmcTrAbstrInit;
+      break;
+    case Pdt_TravBmcBwdConstr_c:
+      *(int *)optRet = travMgr->settings.aig.bmcBwdConstr;
       break;
 
       /* bdd */

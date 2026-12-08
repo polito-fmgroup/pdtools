@@ -294,6 +294,7 @@ typedef struct {
     /* trav.bmc */
     int bmcTr;                  // command line parameter -> used in fbv only!
     int bmcTe;                  // command line parameter -> used in fbv only!
+    int bmcBwdConstr;           // command line parameter -> used in fbv only!
     int bmcStep;                // command line parameter -> used in fbv only!
     int bmcFirst;               // command line parameter -> used in fbv only!
     int bmcStrategy;            // command line parameter -> used in fbv only!

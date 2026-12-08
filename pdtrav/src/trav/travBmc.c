@@ -144,6 +144,11 @@ timeFrameShiftKAcc(
   Ddi_Varsetarray_t *timeFrameVars,
   int k
 );
+static void
+bmcUnderEstBwdCubes(
+  TravBmcMgr_t * bmcMgr,
+  int nRings
+);
 
 /**AutomaticEnd***************************************************************/
 
@@ -1468,6 +1473,16 @@ Trav_TravSatBmcIncrVerif(
       }
     }
 
+    if (1 && Ddi_BddPartNum(bmcMgr->bwdCubesConstr) >= i && i>0) {
+      // i-1 as constrain is 1 time frame ahead of target
+      Ddi_Bdd_t *constr_i = Ddi_BddPartRead(bmcMgr->bwdCubesConstr, i-1);
+
+      if (ddiS != NULL && constr_i!=NULL && !Ddi_BddIsOne(constr_i)) {
+        Ddi_AigSatMinisatLoadClausesIncrementalAsserted(ddiS,
+          constr_i);
+      }
+    }
+
     //    printf("\nBOUND %d\n", i);
     //    Ddi_IncrSatPrintStats(ddm,ddiS,0);    
 
@@ -1586,7 +1601,7 @@ Trav_TravSatBmcIncrVerif(
         Ddi_Bdd_t *target = Ddi_BddPartRead(bmcMgr->bmcTarget, i);
         Ddi_Bdd_t *abstrTarget = Ddi_BddPartRead(bmcMgr->bmcAbstrTarget, i);
 	Ddi_Bdd_t *abstrCheckPart = NULL;
-#if 0
+#if 1
         Ddi_Bdd_t *checkPart = Ddi_BddDup(target);
 #else
         Ddi_Bdd_t *checkPart = Ddi_BddDup(bmcMgr->bmcConstr);
@@ -2494,6 +2509,7 @@ TravBmcMgrInit(
 
   bmcMgr->bmcTargetCone = NULL;
   bmcMgr->bmcConstrCone = NULL;
+  bmcMgr->bwdCubesConstr = NULL;
   bmcMgr->bmcTarget = NULL;
   bmcMgr->bmcAbstrTarget = NULL;
   bmcMgr->bmcConstr = NULL;
@@ -2508,6 +2524,7 @@ TravBmcMgrInit(
   bmcMgr->init = NULL;
   bmcMgr->initStub = NULL;
   bmcMgr->itpRings = NULL;
+  bmcMgr->cubeBwdRings = NULL;
   bmcMgr->trAbstrItp = NULL;
   bmcMgr->dummyRefs = NULL;
   bmcMgr->unrollArray = NULL;
@@ -2516,6 +2533,7 @@ TravBmcMgrInit(
   bmcMgr->trAbstrItpNumFrames = 0;
   bmcMgr->trAbstrItpPeriod = 0;
   bmcMgr->trAbstrItpCheck = 0;
+  bmcMgr->bwdConstr = 0;
 
   bmcMgr->inCoreScc = NULL;
 
@@ -2570,6 +2588,7 @@ TravBmcMgrInit(
   bmcMgr->bmcTarget = Ddi_BddMakePartDisjVoid(ddm);
   bmcMgr->bmcAbstrTarget = Ddi_BddMakePartDisjVoid(ddm);
   bmcMgr->bmcConstr = Ddi_BddMakePartConjVoid(ddm);
+  bmcMgr->bwdCubesConstr = Ddi_BddMakePartConjVoid(ddm);
   bmcMgr->bmcConstrBck = Ddi_BddMakePartConjVoid(ddm);
   bmcMgr->delta = Ddi_BddarrayDup(delta);
   bmcMgr->target = Ddi_BddNot(invarspec);
@@ -2589,6 +2608,9 @@ TravBmcMgrInit(
   bmcMgr->bwdTimeFrameVars = Ddi_VarsetarrayAlloc(ddm, 0);
 
   bmcMgr->unrollArray = Pdtutil_PointerArrayAlloc(1);
+
+  if (travMgr!=NULL)
+    bmcMgr->bwdConstr = travMgr->settings.aig.bmcBwdConstr;
 
   if (travMgr!=NULL && travMgr->settings.bdd.hints!=NULL) {
     Ddi_Bddarray_t *h = travMgr->settings.bdd.hints;
@@ -2727,7 +2749,7 @@ TravBmcMgrInit(
   }
 
 
-  char *trConstrLoad = travMgr->settings.aig.trAbstrItpLoad;
+  char *trConstrLoad = travMgr==NULL?NULL:travMgr->settings.aig.trAbstrItpLoad;
   int trConstrNumFrames = 4;
   if (trConstrLoad!=NULL) {
     Ddi_Bddarray_t *trConstrA;
@@ -2781,7 +2803,7 @@ TravBmcMgrInit(
     Pdtutil_Assert( itpRings != NULL  ,"Unexpected NULL pointer");
 
     bmcMgr->itpRings = itpRings;
-    bmcMgr->itpRingsPeriod = travMgr->settings.aig.bmcItpRingsPeriod;
+    bmcMgr->itpRingsPeriod = travMgr==NULL?1:travMgr->settings.aig.bmcItpRingsPeriod;
   }
 
   if (0) {
@@ -2795,6 +2817,11 @@ TravBmcMgrInit(
     }
     Ddi_Free(c);
     //    Ddi_FindIte(bmcMgr->delta, ps);
+  }
+
+  int nBwdCubesRings = bmcMgr->bwdConstr;
+  if (nBwdCubesRings>0) {
+    bmcUnderEstBwdCubes(bmcMgr,nBwdCubesRings);
   }
 
   if (useBmcInvar) {
@@ -2870,6 +2897,7 @@ TravBmcMgrQuit(
   Ddi_Free(bmcMgr->bmcAbstrTarget);
   Ddi_Free(bmcMgr->bmcTargetCone);
   Ddi_Free(bmcMgr->bmcConstrCone);
+  Ddi_Free(bmcMgr->bwdCubesConstr);
   Ddi_Free(bmcMgr->bmcConstr);
   Ddi_Free(bmcMgr->bmcInvar);
   Ddi_Free(bmcMgr->bmcConstrBck);
@@ -2882,6 +2910,7 @@ TravBmcMgrQuit(
   Ddi_Free(bmcMgr->init);
   Ddi_Free(bmcMgr->initStub);
   Ddi_Free(bmcMgr->itpRings);
+  Ddi_Free(bmcMgr->cubeBwdRings);
   Ddi_Free(bmcMgr->trAbstrItp);
   Ddi_Free(bmcMgr->dummyRefs);
   Ddi_Free(bmcMgr->timeFrameVars);
@@ -2914,6 +2943,22 @@ TravBmcMgrQuit(
   Pdtutil_Free(bmcMgr);
 }
 
+
+/**Function*******************************************************************
+  Synopsis    []
+  Description []
+  SideEffects []
+  SeeAlso     []
+******************************************************************************/
+static void
+bmcUnderEstBwdCubes(
+  TravBmcMgr_t * bmcMgr,
+  int nRings
+)
+{
+  bmcMgr->cubeBwdRings = Trav_UnderEstPreimg(bmcMgr->travMgr,bmcMgr->fsmMgr,1,nRings,nRings,1);
+}
+
 /**Function*******************************************************************
   Synopsis    []
   Description []
@@ -2937,7 +2982,7 @@ TravBmcMgrAddFrames(
   int nFrames = bmcMgr->settings.stepFrames;
   int loadAbstrTarget = 0;
   int targetDecomp = 0; 
-
+  
   static int enforceNewStates = 0;
 
   if (!bmcMgr->settings.shiftFwdFrames) {
@@ -3116,6 +3161,37 @@ TravBmcMgrAddFrames(
           Ddi_BddPartInsertLast(bmcMgr->bmcConstr, constr_k);
         }
         Ddi_Free(constr_k);
+      }
+    }
+
+    if (bmcMgr->cubeBwdRings != NULL) {
+      int nRings = Ddi_BddarrayNum(bmcMgr->cubeBwdRings);
+      for (int b_k=0; b_k<nRings; b_k++) {
+        if (Ddi_BddIsOne(Ddi_BddarrayRead(bmcMgr->cubeBwdRings,b_k))) continue;
+        Ddi_Bdd_t *constr_b_k = Ddi_BddNot(Ddi_BddarrayRead(bmcMgr->cubeBwdRings,b_k));
+        Ddi_Bdd_t *myOne = Ddi_BddMakeConstAig(ddm, 1);
+        int sz = Ddi_BddSize(constr_b_k);
+        Ddi_BddComposeAcc(constr_b_k, ns, bmcMgr->unroll);
+        int k1 = k+1+b_k; /* one ahead (instead of k+2+b_k) because constr i-1
+                             is asserted with target[i] */
+        while (Ddi_BddPartNum(bmcMgr->bwdCubesConstr) <= k1) {
+          Ddi_BddPartInsertLast(bmcMgr->bwdCubesConstr,myOne);
+        }
+        if (!Ddi_BddIsOne(constr_b_k)) {
+#if 0
+          Ddi_BddSetAig(constr_b_k);
+          Ddi_BddAndAcc(Ddi_BddPartRead(bmcMgr->bwdCubesConstr, k1), constr_b_k);
+#else
+          Ddi_BddSetPartConj(Ddi_BddPartRead(bmcMgr->bwdCubesConstr, k1));
+          Ddi_BddPartInsertLast(Ddi_BddPartRead(bmcMgr->bwdCubesConstr, k1), constr_b_k);
+          Ddi_BddSetFlattened(Ddi_BddPartRead(bmcMgr->bwdCubesConstr, k1));
+#endif
+          Pdtutil_VerbosityMgrIf(bmcMgr->travMgr, Pdtutil_VerbLevelUsrMed_c) {
+            fprintf(tMgrO(bmcMgr->travMgr), "++ CUBE Constr (size: %d)) added at frame: %d.\n", sz, k1);
+          }
+        }
+        Ddi_Free(constr_b_k);
+        Ddi_Free(myOne);
       }
     }
 

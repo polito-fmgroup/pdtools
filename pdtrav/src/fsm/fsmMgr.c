@@ -878,81 +878,11 @@ Fsm_MgrUnfold(
 
 void
 Fsm_MgrCoiReduction(
-  Fsm_Mgr_t * fsmMgr            /* FSM Manager */
+  Fsm_Mgr_t * fsmMgr            /* FSM Manager */,
+  Ddi_Varset_t * extraVars
 )
 {
-  Ddi_Mgr_t *ddMgr;
-  Ddi_Vararray_t *auxVararray;
-  Ddi_Varset_t *auxVarset;
-  Ddi_Bddarray_t *auxFunArray, *deltaArray;
-  Ddi_Bdd_t *delta, *deltaNew, *auxRelation, *tmpRelation;
-  long startTime, currTime;
-  int i, psNumber, auxVarNumber;
-
-  auxVarNumber = Fsm_MgrReadNAuxVar(fsmMgr);
-  Pdtutil_VerbosityLocal(Pdtutil_VerbLevelNone_c,
-    Pdtutil_VerbLevelNone_c,
-    fprintf(stdout, "Auxiliary Variable Number: %d.\n", auxVarNumber)
-    );
-
-  if (auxVarNumber != 0) {
-
-    /*------------------------- Set What is Needed --------------------------*/
-
-    startTime = util_cpu_time();
-    ddMgr = Fsm_MgrReadDdManager(fsmMgr);
-    psNumber = Fsm_MgrReadNL(fsmMgr);
-    deltaArray = Fsm_MgrReadDeltaBDD(fsmMgr);
-    auxVararray = Fsm_MgrReadVarAuxVar(fsmMgr);
-    auxFunArray = Fsm_MgrReadAuxVarBDD(fsmMgr);
-    auxVarset = Ddi_VarsetMakeFromArray(auxVararray);
-
-    if (auxVararray == NULL || auxFunArray == NULL) {
-      Pdtutil_Warning(1, "NULL Arrays of Auxiliary Variables.");
-      return;
-    }
-
-    /*------------- Compose Next State with Auxiliary Variables -------------*/
-
-    auxRelation = Ddi_BddRelMakeFromArray(auxFunArray, auxVararray);
-
-    for (i = 0; i < psNumber; i++) {
-      tmpRelation = Ddi_BddDup(auxRelation);
-      delta = Ddi_BddarrayExtract(deltaArray, i);
-
-      Ddi_BddPartInsert(tmpRelation, 0, delta);
-      deltaNew = Part_BddMultiwayLinearAndExist(tmpRelation, auxVarset, -1);
-
-      Ddi_Free(tmpRelation);
-      Ddi_Free(delta);
-      Ddi_BddarrayWrite(deltaArray, i, deltaNew);
-    }
-
-    /*------------------------------- Free ... ------------------------------*/
-
-    Ddi_Free(auxRelation);
-    Ddi_Free(auxFunArray);
-    Ddi_Free(auxVararray);
-    Ddi_Free(auxVarset);
-
-    /*------------------------ Modify the FSM Manager -----------------------*/
-
-    Fsm_MgrSetDeltaBDD(fsmMgr, deltaArray);
-    Fsm_MgrSetVarAuxVar(fsmMgr, NULL);
-    Fsm_MgrSetAuxVarBDD(fsmMgr, NULL);
-
-    /*---------------------------- Print-Out Time ---------------------------*/
-
-    currTime = util_cpu_time();
-    fsmMgr->fsmTime += currTime - startTime;
-    Pdtutil_VerbosityLocal(Pdtutil_VerbLevelNone_c,
-      Pdtutil_VerbLevelNone_c,
-      fprintf(stdout, "Composition Time: %s.\n",
-        util_print_time(currTime - startTime))
-      );
-  }
-
-  return;
+  FsmMgrCoiReduction(fsmMgr,extraVars,-1,NULL);
 }
 
 /**Function********************************************************************

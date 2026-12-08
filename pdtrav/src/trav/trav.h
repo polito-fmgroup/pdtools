@@ -1148,6 +1148,15 @@ EXTERN int Trav_TravSatItpGfp(
   int doStrengthen,
   int countR
 );
+EXTERN Ddi_Bddarray_t *
+Trav_UnderEstPreimg(
+  Trav_Mgr_t * travMgr,
+  Fsm_Mgr_t * fsmMgr,
+  int bwd_k0,
+  int bwd_k1,
+  int fwd_k,
+  int chk_delta
+);
 EXTERN int Trav_TravSatItpVerif(
   Trav_Mgr_t * travMgr,
   Fsm_Mgr_t * fsmMgr,

@@ -910,7 +910,7 @@ static Ddi_Bdd_t *itpImgWithPrevTo (
   static int tryNonPart=Ddi_MgrReadAigItpPartTh(ddm)<0;
   int enPart = 0 && (Ddi_BddSize(prevTo)>partTh);
   int nPart = 4;
-  int enWindow = 1;
+  int enWindow = 0;
   int enPartWindow = partWindow!=NULL && Ddi_BddPartNum(partWindow) > 2*nPart;
   int enPartWindow2 = partWindow==NULL && (Ddi_BddSize(prevTo)>partTh) &&
     itpTravMgr->imgPart.windowLits != NULL;

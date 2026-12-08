@@ -209,6 +209,7 @@ struct Trav_Settings_s {
     int bmcItpRingsPeriod;
     int bmcTrAbstrPeriod;
     int bmcTrAbstrInit;
+    int bmcBwdConstr;
   } aig;
 
   struct {
@@ -489,6 +490,7 @@ struct TravBmcMgr_s {
   Ddi_Bdd_t *bmcTargetCone;
   Ddi_Bdd_t *bmcConstrCone;
   Ddi_Bdd_t *bmcConstr;
+  Ddi_Bdd_t *bwdCubesConstr;
   Ddi_Bdd_t *bmcInvar;
   Ddi_Bdd_t *bmcConstrBck;
   Ddi_Bddarray_t *unroll;
@@ -500,12 +502,14 @@ struct TravBmcMgr_s {
   Ddi_Bdd_t *init;
   Ddi_Bddarray_t *initStub;
   Ddi_Bddarray_t *itpRings;
+  Ddi_Bddarray_t *cubeBwdRings;
   Ddi_Bdd_t *trAbstrItp;
   int itpRingsPeriod;
   int trAbstrItpNumFrames;
   int trAbstrItpPeriod;
   int trAbstrItpInit;
   int trAbstrItpCheck;
+  int bwdConstr;
   
   Ddi_Bddarray_t *dummyRefs;
 

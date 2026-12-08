@@ -421,6 +421,7 @@ typedef enum {
   Pdt_TravBmcItpRingsPeriod_c,
   Pdt_TravBmcTrAbstrPeriod_c,
   Pdt_TravBmcTrAbstrInit_c,
+  Pdt_TravBmcBwdConstr_c,
   
   /* bdd */
   Pdt_TravFromSelect_c,

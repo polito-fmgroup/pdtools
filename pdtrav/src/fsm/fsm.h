@@ -517,7 +517,8 @@ EXTERN void Fsm_MgrFold(
   Fsm_Mgr_t * fsmMgr
 );
 EXTERN void Fsm_MgrCoiReduction(
-  Fsm_Mgr_t * fsmMgr
+  Fsm_Mgr_t * fsmMgr,
+  Ddi_Varset_t * extraVars
 );
 EXTERN int Fsm_MgrAigToBdd(
   Fsm_Mgr_t * fsmMgr

@@ -547,6 +547,17 @@ igrChkReachable(
   int useEqRings,
   int psnsSubst
 );
+static Ddi_Bdd_t *
+itpUnderEstimatePreimageIntern(
+  Trav_ItpMgr_t * itpMgr,
+  int bwd_k,
+  int fwd_k,
+  int ring_i,
+  int chk_k,
+  int boundK,
+  int nIter,
+  int doGen
+);
 static Ddi_Bdd_t *growConeBwd0(
   Trav_ItpMgr_t * itpMgr,
   Ddi_Bdd_t * cone,
@@ -10175,12 +10186,13 @@ tDecompProofCheck(
   }
   Ddi_Free(suppPs);
   Ddi_Bdd_t *newInit = Ddi_BddRelMakeFromArray(unroll, ps);
-  Ddi_BddSetAig(newInit);
+  //Ddi_BddSetAig(newInit);
   Ddi_DataCopy(init,newInit);
   Ddi_Free(newInit);
   if (constr!=NULL) {
     Ddi_BddAndAcc(newTarget,myConstr);
-    Ddi_BddAndAcc(init,myConstr);
+    //    Ddi_BddAndAcc(init,myConstr);
+    Ddi_BddPartInsertLast(init,myConstr);
   }
   ret = Ddi_AigSat(newTarget);
   Ddi_Free(newTarget);
@@ -10562,6 +10574,12 @@ Trav_TravSatCheckInvar(
       Ddi_Free(tdInvarOut);
     }
   }
+  if (0 && (Ddi_BddSize(init)>10000)) {
+    //    Ddi_AigCubeSetPartConj(init);
+    Ddi_Bdd_t *initPart = Ddi_AigPartitionTop(init, 0);
+    Ddi_DataCopy(init,initPart);
+    Ddi_Free(initPart);
+  }
   if (checkTDfail || Ddi_AigSatAnd(init,notInv0,NULL)) {
     printf("\nCheck Done for init disproved\n");
   }
@@ -10852,6 +10870,47 @@ Trav_TravTrAbstrItp(
   
   Trav_ItpMgrQuit(itpMgr);
   return 1;
+}
+
+
+/**Function*******************************************************************
+  Synopsis    []
+  Description []
+  SideEffects []
+  SeeAlso     []
+******************************************************************************/
+Ddi_Bddarray_t *
+Trav_UnderEstPreimg(
+  Trav_Mgr_t * travMgr,
+  Fsm_Mgr_t * fsmMgr,
+  int bwd_k0,
+  int bwd_k1,
+  int fwd_k,
+  int chk_delta
+)
+{
+  Ddi_Mgr_t *ddm = Trav_MgrReadDdiMgrDefault(travMgr);
+  Pdtutil_VerbLevel_e verbosity = Trav_MgrReadVerbosity(travMgr);
+  Trav_ItpMgr_t *itpMgr = NULL;
+  
+  itpMgr = Trav_ItpMgrInit(travMgr, fsmMgr,
+			   Fsm_MgrReadConstraintBDD(fsmMgr),
+                           Fsm_MgrReadInvarspecBDD(fsmMgr), 1, 0);
+
+  int nl = Ddi_BddarrayNum(itpMgr->delta);
+  Ddi_Bddarray_t *states = Ddi_BddarrayAlloc(ddm,0);  
+
+  for (int bwd_k = bwd_k0; bwd_k<=bwd_k1; bwd_k++) {
+    Ddi_Bdd_t *s_k = itpUnderEstimatePreimageIntern(itpMgr,
+                                                    bwd_k,fwd_k,1,bwd_k+chk_delta,0,200,0);
+    if (s_k!=NULL) {
+      Ddi_BddarrayInsertLast(states,s_k);
+      Ddi_Free(s_k);
+    }
+  }
+  
+  Trav_ItpMgrQuit(itpMgr);
+  return states;
 }
 
 /**Function*******************************************************************
@@ -13860,7 +13919,7 @@ Trav_DeepestRingCex(
 
       myCone = growUnrollRelation(itpMgr, nsSupp, start_i - 1, j,
                                   itpMgr->delta, itpMgr->initStub,
-                                  0, 0, 0, 0);
+                                  0, 0, 1, 0);
 
 
       if (Ddi_BddIsPartConj(f_jj)) {
@@ -13911,7 +13970,7 @@ Trav_DeepestRingCex(
       nIter /= 2; if (nIter<1) nIter = 1;
       maxExpandToMin=1;
       Pdtutil_VerbosityLocalIf(verbosity, Pdtutil_VerbLevelUsrMax_c) {
-        printf("\nDeepest ring - unwinding target fron %d to %d\n",
+        printf("\nDeepest ring - unwinding target from %d to %d\n",
                start_i+1, start_i);
       }
 #else
@@ -14015,7 +14074,7 @@ Trav_DeepestRingCex(
       f_minj1 = Ddi_BddPartRead(f_minj1, 0);
     }
     myConeMin = growUnrollRelation(itpMgr, nsSupp, start_i - 1, minj,
-				itpMgr->delta, itpMgr->initStub, 0, 0, 0, 0);
+				itpMgr->delta, itpMgr->initStub, 0, 0, 1, 0);
     Ddi_BddSubstVarsAcc(myConeMin, itpMgr->pi, piAux);
 
     if (Ddi_BddIsPartConj(f_minj)) {
@@ -14098,14 +14157,21 @@ Trav_DeepestRingCex(
             Ddi_AigAndCubeAcc(cex_i, cex);
           }
           if (subsetByEnables) {
-            Ddi_Bddarray_t *enables = Ddi_FindAigIte(cex_i,-1);
+            Ddi_Bddarray_t *enables = NULL;
+#if 0
+            enables = Ddi_FindAigIte(cex_i,-1);
             if (enables==NULL) {
               enables = Ddi_BddarrayAlloc(ddm, 0);
             }
+#endif
             Ddi_Bddarray_t *xors = Ddi_AigFindXors(cex_i,NULL,0);
-            if (xors!=NULL)
-              Ddi_BddarrayAppend(enables,xors);
-            Ddi_Free(xors);
+            if (xors!=NULL) {
+              if (enables==NULL)
+                enables = Ddi_BddarrayDup(xors);
+              else
+                Ddi_BddarrayAppend(enables,xors);
+              Ddi_Free(xors);
+            }
             if (Ddi_BddarrayNum(enables)==0) {
               subsetByEnables = 0;
             }
@@ -14120,10 +14186,18 @@ Trav_DeepestRingCex(
                 }
               }
               Ddi_Bdd_t *constr = Ddi_BddMakePartConjFromArray(enables);
-              Ddi_BddSetAig(constr);
-              Ddi_BddAndAcc(cex_i,constr);
+              Ddi_Bdd_t *constr2 = Ddi_BddMakePartConjVoid(ddm);
+              int maxn=500;
+              int step = Ddi_BddPartNum(constr)/maxn;
+              for (int i=0; i<Ddi_BddPartNum(constr); i++) {
+                if (i%step!=0) continue;
+                Ddi_BddPartInsertLast(constr2,Ddi_BddPartRead(constr,i));
+              }
+              Ddi_BddSetAig(constr2);
+              Ddi_BddAndAcc(cex_i,constr2);
               Ddi_AigStructRedRemAcc (cex_i,NULL);
               Ddi_Free(constr);
+              Ddi_Free(constr2);
               Ddi_Free(constEnables);
             }
               Ddi_Free(enables);
@@ -15969,7 +16043,8 @@ growConeBwdSplit(
     }
   }
 
-  if (itpMgr->invar != NULL) {
+  if (0&&(itpMgr->invar != NULL)) {
+    // generates unsound cones when invar is an inductive invariant
     Ddi_Bdd_t *notInvar = Ddi_BddSubstVars(itpMgr->invar,ps,ns);
     Ddi_BddNotAcc(notInvar);
     if (!useForImage) {
@@ -16770,6 +16845,94 @@ growConeBwd0(
   return cone;
 }
 
+
+/**Function*******************************************************************
+  Synopsis    []
+  Description []
+  SideEffects []
+  SeeAlso     []
+******************************************************************************/
+static Ddi_Bdd_t *
+itpUnderEstimatePreimageIntern(
+  Trav_ItpMgr_t * itpMgr,
+  int bwd_k,
+  int fwd_k,
+  int ring_i,
+  int chk_k,
+  int boundK,
+  int nIter,
+  int doGen
+)
+{
+  Trav_Mgr_t *travMgr = itpMgr->travMgr;
+  Ddi_Mgr_t *ddm = itpMgr->ddiMgr;
+  Pdtutil_VerbLevel_e verbosity = Trav_MgrReadVerbosity(travMgr);
+  Ddi_Bdd_t *one = Ddi_BddMakeConstAig(ddm, 1);
+
+  Pdtutil_VerbosityLocalIf(verbosity, Pdtutil_VerbLevelUsrMed_c) {
+    printf("\nUnderEstimate preimg: ring: %d - fwdUnroll: %d - bwdCone: %d\n",
+           ring_i, fwd_k, bwd_k);
+  }
+
+  Ddi_Bdd_t *bwdCone = Ddi_BddDup(itpMgr->target);
+  Ddi_Bdd_t *chkCone = Ddi_BddDup(itpMgr->target);
+  Ddi_BddWriteMark (chkCone, 0);
+  Ddi_BddWriteMark (bwdCone, fwd_k);
+  Ddi_BddSubstVarsAcc(bwdCone, itpMgr->ps, itpMgr->ns);
+  Ddi_BddSubstVarsAcc(chkCone, itpMgr->ps, itpMgr->ns);
+  int end_i = ring_i + fwd_k;
+  int start_i = end_i+bwd_k-1;
+  int start_chk_i = end_i+chk_k-1;
+    
+  if (bwd_k>0)
+    growConeBwd(itpMgr, bwdCone, start_i, end_i, NULL,
+                          NULL, 0, -1, boundK);
+  growConeBwd(itpMgr, chkCone, start_chk_i, end_i, NULL,
+                          NULL, 0, -1, 0);
+
+  Ddi_Vararray_t *nsSupp = Ddi_BddSuppVararray(bwdCone);
+  Ddi_VararrayIntersectAcc(nsSupp, itpMgr->ns);
+
+  Ddi_Bdd_t *fwdRel =
+    growUnrollRelation(itpMgr, nsSupp, end_i-1, ring_i,
+                                  itpMgr->delta, itpMgr->initStub,
+                                  0, 0, 1, 0);
+  Ddi_Free(nsSupp);
+  if (ring_i==0 && itpMgr->initStub!=NULL) {
+    Ddi_BddComposeAcc(fwdRel,itpMgr->ps, itpMgr->initStub);
+  }
+  else {
+    Ddi_Bdd_t *f_i = one;
+    if (ring_i < Ddi_BddarrayNum(itpMgr->fromRings)) {
+      f_i = Ddi_BddarrayRead(itpMgr->fromRings, ring_i);
+    }
+    if (ring_i==0) {
+        Ddi_AigConstrainCubeAcc(fwdRel, f_i);
+    }
+    else {
+      Ddi_BddAndAcc(fwdRel, f_i);
+    }
+  }
+  int sat = Ddi_AigSatAnd(fwdRel,bwdCone,NULL);
+  Ddi_Bdd_t *preimg = NULL;
+
+  if (sat) {
+    int res=0;
+    preimg = Ddi_UnderEstimateSatCubesWithCexGen(fwdRel,
+               bwdCone,chkCone,itpMgr->ns,nIter,doGen,&res);
+    printf("UnderEstimate res: %d\n", res);
+  }
+  Ddi_Free(one);
+  Ddi_Free(fwdRel);
+  Ddi_Free(chkCone);
+  Ddi_Free(bwdCone);
+  return preimg;
+}
+
+
+
+
+
 /**Function*******************************************************************
   Synopsis    []
   Description []
@@ -17031,7 +17194,140 @@ itpWeakenRingsBwd(
 
 }
 
+#if 0
+/**Function*******************************************************************
+  Synopsis    []
+  Description []
+  SideEffects []
+  SeeAlso     []
+******************************************************************************/
+static int
+itpGrowBwdReachableSets(
+  Trav_ItpMgr_t * itpMgr,
+  int useTarget,
+  int fwd_j,
+  int kBound,
+  int subsetBound,
+  int maxSubsetIter
+)
+{
+  Ddi_Mgr_t *ddm = itpMgr->ddiMgr;
+  Pdtutil_VerbLevel_e verbosity = Ddi_MgrReadVerbosity(ddm);
+  int useEqRings = itpMgr->eqRings != NULL &&
+    Ddi_BddarrayNum(itpMgr->eqRings) > 0;
+  int nRings = Ddi_BddarrayNum(itpMgr->fromRings);
+  Ddi_Bdd_t *coneRing;
+  Trav_Mgr_t *travMgr = itpMgr->travMgr;
+  int growCone = abs(Trav_MgrReadIgrGrowCone(travMgr));
+  int boundK = (growCone > 2) ? 1 : 0;
 
+  while (Ddi_BddarrayNum(itpMgr->fromRings)<=kBound) {
+    Ddi_Bdd_t *myOne = Ddi_BddMakeConstAig(ddm, 1);
+    Ddi_BddarrayInsertLast(itpMgr->fromRings,myOne);
+    Ddi_Free(myOne);
+  }
+  nRings = Ddi_BddarrayNum(itpMgr->fromRings);
+  Pdtutil_Assert(nRings>kBound,"wrong strengthening bound");
+
+  Pdtutil_VerbosityLocalIf(verbosity, Pdtutil_VerbLevelUsrMax_c) {
+    printf("\nITP BMC-based strengthening with bound %d (subset bound: %d)\n", kBound, subsetBound);
+  }
+
+  int end_i = kBound-subsetBound+fwd_j;
+  int start_i = kBound+fwd_j-1; // bound is one more
+  coneRing = Ddi_BddNot(Ddi_BddarrayRead(itpMgr->fromRings, end_i));
+  if (1) {
+    Ddi_Var_t *ivNs = Ddi_VarFromName(ddm, "PDT_BDD_INVAR_VAR$NS");
+    
+    if (ivNs != NULL) {
+      Ddi_Bdd_t *invarNs = Ddi_BddMakeLiteralAig(ivNs, 1);
+      Ddi_BddAndAcc(coneRing,invarNs);
+      Ddi_Free(invarNs);
+    }
+  }
+  if (useTarget) {
+    Pdtutil_Assert(itpMgr->target!=NULL,"missing target");
+    Ddi_Bdd_t *myTarget = Ddi_BddSubstVars(itpMgr->target,
+                                           itpMgr->ps, itpMgr->ns);
+    Ddi_Vararray_t *tSuppA = Ddi_BddSuppVararray(myTarget);
+    Ddi_VararrayDiffAcc(tSuppA,itpMgr->ns);
+    Ddi_Vararray_t *tAux =
+      Ddi_VararrayMakeNewVars(tSuppA,
+                              "PDT_ITP_PI_TARGET_AUX_", NULL, 1);
+    Ddi_BddSubstVarsAcc(myTarget,tSuppA,tAux);
+    kBound++; start_i++; end_i++;
+    Ddi_Free(coneRing);
+    coneRing = Ddi_BddDup(myTarget);
+    Ddi_Free(tAux);
+    Ddi_Free(tSuppA);
+    Ddi_Free(myTarget);
+  }
+  Ddi_BddWriteMark(coneRing, 0);
+
+  int nIter = 1;
+  Ddi_Bdd_t *myConePrev = Ddi_BddDup(coneRing);
+  Ddi_Bdd_t *myConePrevTop=NULL;
+  Pdtutil_Assert(end_i>fwd_j+1,"missing gap for BWD refinement");
+  if (subsetBound > 0) {
+    nIter = maxSubsetIter;
+    growConeBwd(itpMgr, coneRing, start_i, end_i, itpMgr->delta,
+	      itpMgr->initStub, 0, -1, boundK);
+    growConeBwdDecomp(itpMgr, myConePrev, start_i, end_i-1, end_i, 
+		      1, 0, NULL, itpMgr->initStub, 0, -1, boundK);
+
+    Pdtutil_Assert(Ddi_BddReadComposeF(myConePrev)!=NULL,"no split cone");
+    myConePrevTop = Ddi_BddReadComposeF(myConePrev);
+    Ddi_BddSubstVarsAcc(myConePrev,itpMgr->ps,itpMgr->ns);
+  }
+  else {
+    myConePrevTop = Ddi_BddDup(coneRing);
+  }
+  
+  int nSteps = 0;
+
+  for (int i=0; i<nIter; i++) {
+    Ddi_Bdd_t *myCone = Ddi_BddDup(myConePrevTop);
+    Pdtutil_VerbosityLocalIf(verbosity, Pdtutil_VerbLevelUsrMax_c) {
+      printf("\nitp BMC-based strengthening iteration: %d\n", i);
+    }
+    if (subsetBound > 0) {
+      int abort;
+      Ddi_Bdd_t *constrRing = Ddi_BddarrayRead(itpMgr->fromRings,end_i-1);
+      Ddi_Bdd_t *cex = Ddi_AigSatAndWithCexAndAbort(myConePrev,
+		constrRing, NULL, NULL, -1, &abort);
+      if (cex==NULL) {
+	/* refined enough */
+	Ddi_Free(myCone);
+	nSteps = 1;
+	break;
+      }
+      Ddi_BddExistAcc(cex,itpMgr->nsvars);
+      Ddi_AigConstrainCubeAcc(myCone,cex);
+      Ddi_Free(cex);
+    }
+    int res;
+    nSteps = igrRefineRingsBwd(itpMgr, myCone, 0, fwd_j,
+				   end_i-1, 
+      useEqRings, 1 /* doTrav */, &res);
+
+    Ddi_Free(myCone);
+    itpStrengthenRingsFwd(itpMgr, fwd_j>0?fwd_j:1, end_i-1,
+			  itpMgr->delta, -1, 1, NULL, 0, 0);
+    nSteps++;
+    if (nSteps < (kBound-subsetBound)) {
+      nSteps = kBound-subsetBound;
+      //      break;      
+    }
+  }
+  Ddi_Free(coneRing);
+  Ddi_Free(myConePrev);
+
+  Pdtutil_VerbosityLocalIf(verbosity, Pdtutil_VerbLevelUsrMax_c) {
+    printf("\nitp BMC-based strengthening ended\n\n");
+  }
+  return nSteps;
+}
+#endif
 
 /**Function*******************************************************************
   Synopsis    []

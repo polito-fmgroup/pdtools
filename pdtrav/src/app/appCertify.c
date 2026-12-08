@@ -84,6 +84,7 @@ int App_Certify (
   int tDecompK = 0;
   int itpK = 0;
   int effort=0;
+  int coi=0;
   
   Pdtutil_OptList_t *certOpt = Pdtutil_OptListCreate(Pdt_OptTrav_c);
 
@@ -108,6 +109,14 @@ int App_Certify (
       }
       effort = atoi(argv[i]);
       Pdtutil_OptListIns(certOpt, eTravOpt, Pdt_TravCertEffort_c, inum, effort);
+    }
+    else if (strcmp(argv[i],"-c")==0) {
+      i++;
+      if (i>=argc) {
+        printf("\nmissing coi value (-c)\n");
+        return 0;
+      }
+      coi = atoi(argv[i]);
     }
     else if (strcmp(argv[i],"-f")==0) {
       i++;
@@ -177,11 +186,8 @@ int App_Certify (
     fprintf(stderr, "-- FSM Loading Error.\n");
     exit(EXIT_FAILURE);
   }
-  Ddi_BddNotAcc(Ddi_BddarrayRead(Fsm_MgrReadLambdaBDD(appMgr->fsmMgr),0));
-
-  appMgr->travMgr = Trav_MgrInit(fsmName, appMgr->ddiMgr);
-  //  FbvSetTravMgrOpt(travMgr, opt);
-  //  FbvSetTravMgrFsmData(appMgr->travMgr, appMgr->fsmMgr);
+  Ddi_Bdd_t *invarspec = Ddi_BddarrayRead(Fsm_MgrReadLambdaBDD(appMgr->fsmMgr),0); 
+  Ddi_BddNotAcc(invarspec);
 
   Ddi_Bddarray_t *invarArray = Ddi_AigarrayNetLoadAiger(appMgr->ddiMgr,
                            NULL, invarName);
@@ -199,6 +205,18 @@ int App_Certify (
   Ddi_Bdd_t *myInvar = Ddi_BddMakePartConjFromArray(invarArray);
   Ddi_BddSetAig(myInvar);
   Ddi_Free(invarArray);
+
+  if (coi) {
+    Ddi_Varset_t *invarSupp = Ddi_BddSupp(myInvar);
+    // to implement
+    Fsm_MgrCoiReduction(appMgr->fsmMgr,invarSupp);
+    Ddi_Free(invarSupp);
+  }
+  
+  appMgr->travMgr = Trav_MgrInit(fsmName, appMgr->ddiMgr);
+  //  FbvSetTravMgrOpt(travMgr, opt);
+  //  FbvSetTravMgrFsmData(appMgr->travMgr, appMgr->fsmMgr);
+
   int chk, fp;
   fp = Trav_TravSatCheckInvar(appMgr->travMgr,appMgr->fsmMgr,
 			       myInvar,&chk,certOpt);

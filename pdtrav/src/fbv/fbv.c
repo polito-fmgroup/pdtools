@@ -5203,6 +5203,13 @@ FbvParseArgs(
       argc--;
       argv++;
       argc--;
+    } else if (strcmp(argv[1], "-bmcBwdConstr") == 0) {
+      opt->mc.aig = 1;
+      opt->trav.bmcBwdConstr = atoi(argv[2]);
+      argv++;
+      argc--;
+      argv++;
+      argc--;
     } else if (strcmp(argv[1], "-bmcTr") == 0) {
       opt->mc.aig = 1;
       opt->trav.bmcTr = atoi(argv[2]);
@@ -7715,6 +7722,24 @@ invarVerif(
   if (opt->pre.peripheralLatches) {
     int nRed;
 
+    if ((Ddi_VararrayNum(ps)>10000) && opt->pre.doCoi >= 1) {
+
+      Ddi_Varsetarray_t *coi;
+      int nCoi;
+
+      coi = computeFsmCoiVars(fsmMgr, invarspec, NULL, opt->tr.coiLimit, 1);
+      if (opt->pre.wrCoi != NULL) {
+        Ddi_Varsetarray_t *coiRings;
+        coiRings = computeFsmCoiRings(fsmMgr, invarspec, NULL, opt->tr.coiLimit, 1);
+        writeCoiShells(opt->pre.wrCoi, coiRings, ps);
+        Ddi_Free(coiRings);
+      }
+      nCoi = Ddi_VarsetarrayNum(coi);
+      fsmCoiReduction(fsmMgr, Ddi_VarsetarrayRead(coi, nCoi - 1));
+
+      Ddi_Free(coi);
+    }
+
     do {
       nRed = Fsm_RetimePeriferalLatches(fsmMgr);
       opt->pre.peripheralLatchesNum += nRed;
@@ -8157,12 +8182,11 @@ invarVerif(
   if (1 && opt->pre.clkVarFound != NULL) {
     int i;
     int n0 = 0, n1 = 0, nd = Ddi_BddarrayNum(delta);
-
+    Ddi_Bddarray_t *delta_0 = Ddi_BddarrayCofactor(delta, opt->pre.clkVarFound, 0);
+    Ddi_Bddarray_t *delta_1 = Ddi_BddarrayCofactor(delta, opt->pre.clkVarFound, 1);
     for (i = 0; i < Ddi_BddarrayNum(delta); i++) {
-      Ddi_Bdd_t *d_i_0, *d_i_1, *d_i = Ddi_BddarrayRead(delta, i);
-
-      d_i_0 = Ddi_BddCofactor(d_i, opt->pre.clkVarFound, 0);
-      d_i_1 = Ddi_BddCofactor(d_i, opt->pre.clkVarFound, 1);
+      Ddi_Bdd_t *d_i_0 = Ddi_BddarrayRead(delta_0, i);
+      Ddi_Bdd_t *d_i_1 = Ddi_BddarrayRead(delta_1, i);
       if (Ddi_BddSize(d_i_0) == 1) {
         Ddi_Var_t *v = Ddi_BddTopVar(d_i_0);
 
@@ -8177,8 +8201,6 @@ invarVerif(
           n1++;
         }
       }
-      Ddi_Free(d_i_0);
-      Ddi_Free(d_i_1);
     }
     Pdtutil_VerbosityMgr(fsmMgr, Pdtutil_VerbLevelNone_c,
       fprintf(stdout, "clocked regs: n1=%d, n0=%d\n", n0, n1));
@@ -8189,6 +8211,8 @@ invarVerif(
         opt->pre.clkPhaseSuggested = 0;
       }
     }
+    Ddi_Free(delta_0);
+    Ddi_Free(delta_1);
   }
 
   sprintf(phaseSuffix, "%d", twoPhaseVarIndex);
@@ -8273,15 +8297,7 @@ invarVerif(
 
     if (opt->pre.clkVarFound != NULL) {
       if (1 && (ph >= 0)) {
-        //      Ddi_Var_t *vp = Ddi_VarFromName(ddiMgr, "signal38396");
-        int i;
-
-        for (i = 0; i < Ddi_BddarrayNum(delta); i++) {
-          Ddi_Bdd_t *d_i = Ddi_BddarrayRead(delta, i);
-
-          Ddi_BddCofactorAcc(d_i, opt->pre.clkVarFound, ph);
-          //      if (vp != NULL) Ddi_BddCofactorAcc(d_i,vp,0);
-        }
+        Ddi_BddarrayCofactorAcc(delta, opt->pre.clkVarFound, ph);
       }
     }
 
@@ -8563,7 +8579,7 @@ invarVerif(
         if (opt->pre.ternarySim == 0) {
           innerLoop = 0;
         } else {
-          innerLoop = fsmConstReduction(fsmMgr, loopCnt == 0 && nl < 7500,
+          innerLoop = fsmConstReduction(fsmMgr, loopCnt == 0 && (nl < 7500),
             -1, opt, 0);
         }
 
@@ -9188,6 +9204,12 @@ invarVerif(
         Ddi_Var_t *cVar = Fsm_MgrReadPdtConstrVar(fsmMgr);
         if (pVar!=NULL) Ddi_BddCofactorAcc(rUnfolded,pVar,1);
         if (cVar!=NULL) Ddi_BddCofactorAcc(rUnfolded,cVar,1);
+        if (Fsm_MgrReadLatchEqClassesBDD(fsmMgr) != NULL) {
+          Ddi_Bdd_t *latchEqClasses = Ddi_BddMakeAig(Fsm_MgrReadLatchEqClassesBDD(fsmMgr));
+          Ddi_BddAndAcc(rUnfolded,latchEqClasses);
+          Ddi_Free(latchEqClasses);
+        }
+
         Ddi_AigNetStoreAiger(rUnfolded,0,opt->trav.wR);
         Ddi_Free(rUnfolded);
         if (Trav_MgrReadNewi(travMgrAig) != NULL) {
@@ -12147,6 +12169,24 @@ invarDecompVerif(
 
   delta = Fsm_MgrReadDeltaBDD(fsmMgr);
 
+  if ((opt->mc.ilambda >= 0) && opt->pre.doCoi >= 1) {
+    
+    Ddi_Varsetarray_t *coi;
+    int nCoi;
+    
+    coi = computeFsmCoiVars(fsmMgr, invarspec, NULL, opt->tr.coiLimit, 1);
+    if (opt->pre.wrCoi != NULL) {
+      Ddi_Varsetarray_t *coiRings;
+      coiRings = computeFsmCoiRings(fsmMgr, invarspec, NULL, opt->tr.coiLimit, 1);
+      writeCoiShells(opt->pre.wrCoi, coiRings, ps);
+      Ddi_Free(coiRings);
+    }
+    nCoi = Ddi_VarsetarrayNum(coi);
+    fsmCoiReduction(fsmMgr, Ddi_VarsetarrayRead(coi, nCoi - 1));
+    
+    Ddi_Free(coi);
+  }
+
   if (1 && opt->pre.peripheralLatches) {
     int nRed;
     do {
@@ -12599,6 +12639,26 @@ invarDecompVerif(
 
   opt->stats.setupTime = util_cpu_time();
 
+  if ((opt->mc.ilambda >= 0) && opt->pre.doCoi >= 1) {
+    
+    Ddi_Varsetarray_t *coi;
+    int nCoi;
+    
+    coi = computeFsmCoiVars(fsmMgr, invarspec, NULL, opt->tr.coiLimit, 1);
+    if (opt->pre.wrCoi != NULL) {
+      Ddi_Varsetarray_t *coiRings;
+      coiRings = computeFsmCoiRings(fsmMgr, invarspec, NULL, opt->tr.coiLimit, 1);
+      writeCoiShells(opt->pre.wrCoi, coiRings, ps);
+      Ddi_Free(coiRings);
+    }
+    nCoi = Ddi_VarsetarrayNum(coi);
+    fsmCoiReduction(fsmMgr, Ddi_VarsetarrayRead(coi, nCoi - 1));
+    
+    Ddi_Free(coi);
+
+    fsmConstReduction(fsmMgr, 0, -1, opt, 0);
+  }
+  
   if (opt->pre.reduceCustom) {
     if (invarspec != NULL) {
       Ddi_BddarrayWrite(lambda, 0, invarspec);
@@ -14381,6 +14441,11 @@ invarDecompVerif(
 	    Ddi_Var_t *cVar = Fsm_MgrReadPdtConstrVar(fsmMgr);
 	    if (pVar!=NULL) Ddi_BddCofactorAcc(rUnfolded,pVar,1);
 	    if (cVar!=NULL) Ddi_BddCofactorAcc(rUnfolded,cVar,1);
+            if (Fsm_MgrReadLatchEqClassesBDD(fsmMgr) != NULL) {
+              Ddi_Bdd_t *latchEqClasses = Ddi_BddMakeAig(Fsm_MgrReadLatchEqClassesBDD(fsmMgr));
+              Ddi_BddAndAcc(rUnfolded,latchEqClasses);
+              Ddi_Free(latchEqClasses);
+            }
 	    Ddi_AigNetStoreAiger(rUnfolded,0,name);
 	    Ddi_Free(rUnfolded);
 
@@ -17556,6 +17621,7 @@ fsmConstReduction(
 
   substV = Ddi_VararrayAlloc(ddiMgr, 0);
   substF = Ddi_BddarrayAlloc(ddiMgr, 0);
+  if (n<7500)
   do {
     addStub = 0;
     n = Ddi_BddarrayNum(delta);
@@ -20228,6 +20294,8 @@ FbvSetTravMgrOpt(
     opt->trav.bmcTrAbstrPeriod);
   Trav_MgrSetOption(travMgr, Pdt_TravBmcTrAbstrInit_c, inum,
     opt->trav.bmcTrAbstrInit);
+  Trav_MgrSetOption(travMgr, Pdt_TravBmcBwdConstr_c, inum,
+    opt->trav.bmcBwdConstr);
   
   /* tr */
   //Trav_MgrSetOption(travMgr, Pdt_TravTrProfileMethod_c, inum, opt->trav.???);
@@ -22829,6 +22897,8 @@ travOpt2OptList(
     opt->trav.bmcTrAbstrPeriod);
   Pdtutil_OptListIns(pkgOpt, eTravOpt, Pdt_TravBmcTrAbstrInit_c, inum,
     opt->trav.bmcTrAbstrInit);
+  Pdtutil_OptListIns(pkgOpt, eTravOpt, Pdt_TravBmcBwdConstr_c, inum,
+    opt->trav.bmcBwdConstr);
 
   
   return pkgOpt;
@@ -23229,6 +23299,7 @@ new_settings(
   opt->mc.exactTrav = 0;
 
   opt->trav.bmcTr = -1;
+  opt->trav.bmcBwdConstr = 0;
   opt->trav.bmcStep = 1;
   opt->trav.bmcTe = 0;
   opt->trav.bmcFirst = 0;

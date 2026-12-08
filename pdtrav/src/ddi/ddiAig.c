@@ -388,6 +388,7 @@ static Ddi_Bddarray_t * AigComputeInitialRedClasses(Ddi_Mgr_t *ddm, Ddi_Bddarray
 static int aigOptTopIntern(bAig_Manager_t *manager, bAig_array_t *aigNodes, bAigEdge_t nodeIndex, int topOr, int keepXor, int maxDepth);
 static int aigOptTopInternTopAnd(bAig_Manager_t *manager, bAig_array_t *aigNodes, bAigEdge_t nodeIndex);
 static bAigEdge_t aigPartitionTopIteIntern(Ddi_Mgr_t *ddm, bAigEdge_t nodeIndex, Ddi_Bdd_t *sel, Ddi_Bdd_t *thenAig, int sizeTh);
+static int aigOptTopCubeIntern(bAig_Manager_t *manager,bAig_array_t *aigNodes,bAigEdge_t nodeIndex);
 static int aigOptTopInternTopOr(bAig_Manager_t *manager, bAig_array_t *aigNodes, bAigEdge_t nodeIndex);
 static void aigTopOrClearVisitedIntern(bAig_Manager_t *manager, bAigEdge_t nodeIndex);
 static Ddi_Bdd_t * aig2BddIntern0(Ddi_Mgr_t *ddm, bAigEdge_t nodeIndex);
@@ -34766,6 +34767,57 @@ Ddi_AigQuit (
   SeeAlso     []
 ******************************************************************************/
 Ddi_Bdd_t *
+Ddi_AigCubeMakePartConj(
+  Ddi_Bdd_t *f
+)
+{
+  Ddi_Bdd_t *fDup = Ddi_BddDup(f);
+  Ddi_AigCubeSetPartConj(fDup);
+  return (fDup);
+}
+
+/**Function********************************************************************
+  Synopsis    []
+  Description []
+  SideEffects []
+  SeeAlso     []
+******************************************************************************/
+void
+Ddi_AigCubeSetPartConj(
+  Ddi_Bdd_t *f
+)
+{
+  Ddi_Mgr_t *ddm = Ddi_ReadMgr(f);
+  bAigEdge_t nodeIndex;
+  bAig_array_t *nodes;
+  bAig_Manager_t *bmgr = ddm->aig.mgr;
+  Ddi_Bdd_t *fPart;
+  int i, ret;
+
+  nodeIndex = Ddi_BddToBaig(f);
+  nodes = bAigArrayAlloc();
+
+  ret = aigOptTopCubeIntern(bmgr,nodes,nodeIndex);
+  fPart = Ddi_BddMakePartConjVoid(ddm);
+  for (i=0; i<nodes->num; i++) {
+    Ddi_Bdd_t *p_i = Ddi_BddMakeFromBaig(ddm,nodes->nodes[i]);
+    if (!Ddi_BddIsOne(p_i)) {
+      Ddi_BddPartInsertLast(fPart,p_i);
+    }
+    Ddi_Free(p_i);
+  }
+  bAigArrayFree(nodes);
+  Ddi_DataCopy(f,fPart);
+  Ddi_Free(fPart);
+}
+
+/**Function********************************************************************
+  Synopsis    []
+  Description []
+  SideEffects []
+  SeeAlso     []
+******************************************************************************/
+Ddi_Bdd_t *
 Ddi_AigMakePartDisj(
   Ddi_Bdd_t *f
 )
@@ -54326,6 +54378,46 @@ aigPartitionTopIteIntern(
 
   return (newNode);
 }
+
+/**Function********************************************************************
+  Synopsis    [Aig to BDD conversion]
+  Description [Aig to BDD conversion]
+  SideEffects []
+  SeeAlso     []
+******************************************************************************/
+static int
+aigOptTopCubeIntern(
+   bAig_Manager_t *manager,
+   bAig_array_t *aigNodes,
+   bAigEdge_t nodeIndex
+)
+{
+
+  bAigArrayWriteLast(aigNodes,nodeIndex);
+
+  while (!bAig_NodeIsConstant(nodeIndex)) {
+    Pdtutil_Assert(!bAig_NodeIsInverted(nodeIndex),"inverted and in cube");
+    bAigEdge_t right = rightChild(manager,nodeIndex);
+    bAigEdge_t left = leftChild(manager,nodeIndex);
+    if (bAig_isVarNode(manager,nodeIndex)) {
+      bAigArrayWriteLast(aigNodes,nodeIndex);
+    }
+    if (bAig_isVarNode(manager,right)) {
+      bAigArrayWriteLast(aigNodes,right);
+      nodeIndex = left;
+    }
+    else if (bAig_isVarNode(manager,left)) {
+      bAigArrayWriteLast(aigNodes,right);
+      nodeIndex = right;
+    }
+    else {
+      Pdtutil_Assert(0,"AIG is not a cube");
+    }
+  }
+
+  return (aigNodes->num);
+}
+
 
 /**Function********************************************************************
   Synopsis    [Aig to BDD conversion]
@@ -78228,7 +78320,8 @@ MinisatClausesWithSuppFlow(
   }
 
   if (Ddi_BddIsPartDisj(f)) {
-    Pdtutil_Assert(lgl==NULL,"LGL not supported with disj part g");
+    // now supported
+    //    Pdtutil_Assert(lgl==NULL,"LGL not supported with disj part g");
     //Pdtutil_Assert(genRelation == 1, "relation needed by part disj");
     int ii;
     //    Pdtutil_Assert(S22==NULL,"minisat 2 not supported here");
@@ -78237,7 +78330,27 @@ MinisatClausesWithSuppFlow(
   vec<Lit> dpartClause;
   for (i=0; i<Ddi_BddPartNum(f); i++) {
     Ddi_Bdd_t *f_i = Ddi_BddPartRead(f,i);
-    if (Ddi_BddIsPartConj(f_i)) {
+    if (Ddi_BddIsPartDisj(f_i)) {
+      int ii;
+      vec<Lit> dpartClause1;
+      for (ii=0; ii<Ddi_BddPartNum(f_i); ii++) {
+        Ddi_Bdd_t *f_ii = Ddi_BddPartRead(f_i,ii);
+        baig = f_ii->data.aig->aigNode;
+        fCnf = DdiAig2CnfIdSigned(ddm->aig.mgr,baig);
+        Lit l = MinisatLit(fCnf);
+        dpartClause1.push(l);
+      }
+      if (lgl) {
+        LglAddClause(lgl,dpartClause1);
+      }
+      else if (S22==NULL) {
+        MinisatSolverAddClause(S,dpartClause1);
+      }
+      else {
+        Minisat22Clause(S22,dpartClause1);
+      }
+    }
+    else if (Ddi_BddIsPartConj(f_i)) {
       int ii;
       for (ii=0; ii<Ddi_BddPartNum(f_i); ii++) {
         Ddi_Bdd_t *f_ii = Ddi_BddPartRead(f_i,ii);
@@ -78307,7 +78420,10 @@ MinisatClausesWithSuppFlow(
     }
   }
   if (genRelation == 0 && Ddi_BddIsPartDisj(f)) {
-    if (S22==NULL) {
+    if (lgl) {
+      LglAddClause(lgl,dpartClause);
+    }
+    else if (S22==NULL) {
       MinisatSolverAddClause(S,dpartClause);
     }
     else {
@@ -79793,9 +79909,9 @@ Ddi_AigAbstrVarsForInterpolant22 (
 
   aa = Ddi_AigPartitionTop(a,0);
 
+  joinVars = Ddi_VararrayAlloc(ddm,0);
+  vSubst = Ddi_VararrayAlloc(ddm,0);
   if (enAbstr!=NULL) {
-    joinVars = Ddi_VararrayAlloc(ddm,0);
-    vSubst = Ddi_VararrayAlloc(ddm,0);
 
     for (int i=0; i<nVars; i++) {
       Ddi_Var_t *bV = Ddi_VararrayRead(bVars,i);
@@ -79807,9 +79923,6 @@ Ddi_AigAbstrVarsForInterpolant22 (
     }
     Ddi_BddSubstVarsAcc(aa,vSubst,joinVars);
   
-    Ddi_Free(vSubst);
-    Ddi_Free(joinVars);
-
   }
 
   sizeA = Ddi_BddSize(aa);
@@ -79859,7 +79972,7 @@ Ddi_AigAbstrVarsForInterpolant22 (
     Ddi_VararrayInsertLast(myAVars,aV);
     Ddi_VararrayInsertLast(myBVars,bV);
     Ddi_VararrayInsertLast(myAuxVars,auxV);
-    myWeights[nUsedVars++] = varWeights[i];
+    myWeights[nUsedVars++] = varWeights!=NULL ? varWeights[i] : 1;
     Ddi_BddarrayInsertLast(eqRelArray,eqRel);
     Minisat22Clauses((void *)&S,eqRel,NULL,NULL,0);
     {
@@ -79896,17 +80009,12 @@ Ddi_AigAbstrVarsForInterpolant22 (
 
   if (doEvalAbstr>=0) {
 
-    Ddi_Free(joinVars);
-    Ddi_Free(vSubst);
-    joinVars = Ddi_VararrayAlloc(ddm,0);
-    vSubst = Ddi_VararrayAlloc(ddm,0);
-
     Ddi_VararrayWriteMarkWithIndex (auxVars, 1);
     //    	printf("\n");
     for (int ii=nUsedVars-1; !doAbort && ii>=0; ii--) {
       Ddi_Var_t *auxV = Ddi_VararrayRead(myAuxVars,ii);
       int i = Ddi_VarReadMark(auxV)-1;
-      Pdtutil_Assert(i>=0 && i<nUsedVars,"wrong var mark");
+      Pdtutil_Assert(i>=0 && i<nVars,"wrong var mark");
       Ddi_Var_t *aV = Ddi_VararrayRead(aVars,i);
       Ddi_Var_t *bV = Ddi_VararrayRead(bVars,i);
       if (!doAbstr[ii]) {
@@ -79930,12 +80038,12 @@ Ddi_AigAbstrVarsForInterpolant22 (
 
     a2 = Ddi_BddSubstVars(a,vSubst,joinVars);
 
-    Ddi_Free(vSubst);
-    Ddi_Free(joinVars);
   }
   else {
     a2=NULL; // SAT
   }
+  Ddi_Free(vSubst);
+  Ddi_Free(joinVars);
 
 
   Ddi_Free(myAuxVars);
@@ -90698,7 +90806,7 @@ static void Minisat22MUSreduce(
   }
   //  printf("\n");
   
-  if (nIter > 0) {
+  if (nIter > 1) {
     // now try recursive.
     // first starting from greedy solution
     Minisat::vec<Minisat::Lit> assumpsCurrGreedy;
@@ -90853,7 +90961,8 @@ static int Minisat22MUS(
     int v = Minisat::toInt(Minisat::var(lit));
     doAbstrSolver[v] = l_False22;
   }
-  Minisat22MUSreduce(pS22void,ddm,nReduceIter,nVars,
+  if (nReduceIter>0)
+    Minisat22MUSreduce(pS22void,ddm,nReduceIter,nVars,
                      varsA,varsB,assumps,doAbstrSolver,varIds,varSolverIds,varWeights);
 
   for (int j=0; j<assumps.size(); j++) {

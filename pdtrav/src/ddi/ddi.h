@@ -750,6 +750,8 @@ EXTERN Ddi_Bdd_t *Ddi_AigComposeFunc (Ddi_Bdd_t *fAig, Ddi_Bddarray_t *oldA, Ddi
 EXTERN int Ddi_AigActive(Ddi_Mgr_t *ddm);
 EXTERN void Ddi_AigInit(Ddi_Mgr_t *ddm, int maxSize);
 EXTERN void Ddi_AigQuit(Ddi_Mgr_t *ddm);
+EXTERN Ddi_Bdd_t * Ddi_AigCubeMakePartConj(Ddi_Bdd_t *f);
+EXTERN void Ddi_AigCubeSetPartConj(Ddi_Bdd_t *f);
 EXTERN Ddi_Bdd_t * Ddi_AigMakePartDisj(Ddi_Bdd_t *f);
 EXTERN void Ddi_AigSetPartDisj(Ddi_Bdd_t *f);
 EXTERN Ddi_Bdd_t * Ddi_BddMakeFromAig(Ddi_Bdd_t *f);
@@ -1538,6 +1540,10 @@ EXTERN Ddi_Clause_t *Ddi_ClauseNegLits(Ddi_Clause_t *cl);
 EXTERN Ddi_Clause_t *Ddi_ClauseNegLitsAcc(Ddi_Clause_t *cl);
 EXTERN Ddi_Clause_t *Ddi_ClauseRandLits(Ddi_Clause_t *vars);
 EXTERN void Ddi_ClauseAddLiteral(Ddi_Clause_t *cl, int lit);
+EXTERN Ddi_Clause_t *Ddi_ClauseFromVararray(Ddi_Vararray_t *vA);
+EXTERN Ddi_Clause_t *Ddi_ClauseFromAigCube(Ddi_Bdd_t *cube);
+EXTERN Ddi_Clause_t *Ddi_ClauseFilterLits(Ddi_Clause_t *cl,Ddi_Vararray_t *vA);
+EXTERN Ddi_Bdd_t *Ddi_ClauseToAig(Ddi_Mgr_t *ddm,Ddi_Clause_t *cl,int andLits, int negLits);
 EXTERN int Ddi_ClauseRef(Ddi_Clause_t *cl);
 EXTERN int Ddi_ClauseDeref(Ddi_Clause_t *cl);
 EXTERN void Ddi_ClauseFree(Ddi_Clause_t *cl);
@@ -1622,6 +1628,8 @@ EXTERN int Ddi_PdrCubeNoInitLitNum(Ddi_PdrMgr_t *pdrMgr, Ddi_Clause_t *cl, int n
 EXTERN int Ddi_PdrCubeLitIsNoInit(Ddi_PdrMgr_t *pdrMgr, int lit);
 EXTERN Ddi_Clause_t *Ddi_GeneralizeClause(Ddi_SatSolver_t *solver, Ddi_Clause_t *cl, unsigned char *enAbstr, int nAbstr, int *initLits, int useInduction);
 EXTERN int Ddi_UnderEstimateUnsatCoreByCexGen(Ddi_Bdd_t *f, Ddi_Bdd_t *cone, Ddi_Vararray_t *vars, unsigned char *enAbstr, int maxIter, int *result);
+EXTERN Ddi_Bdd_t *
+Ddi_UnderEstimateSatCubesWithCexGen(Ddi_Bdd_t *A,Ddi_Bdd_t *B,Ddi_Bdd_t *C,Ddi_Vararray_t *vars,int maxIter,int doGen,int *result);
 EXTERN Ddi_Bdd_t *Ddi_AigInterpolantByGenClauses(Ddi_Bdd_t *a, Ddi_Bdd_t *b, Ddi_Bdd_t *care, Ddi_Bdd_t *careA, Ddi_Vararray_t *ps, Ddi_Vararray_t *ns, Ddi_Bdd_t *init, Ddi_Vararray_t *globVars,   Ddi_Vararray_t *dynAbstrCut, Ddi_Vararray_t *dynAbstrAux, Ddi_Bddarray_t *dynAbstrCutLits, int maxIter, int useInduction, int *result);
 EXTERN Ddi_Bdd_t *Ddi_AigInterpolantByGenClausesSimple(Ddi_Bdd_t *a, Ddi_Bdd_t *b, int maxIter, int *result);
 EXTERN Ddi_Bddarray_t *Ddi_AigAbstrRefineCegarPba(Ddi_Bdd_t *f, Ddi_Vararray_t *abstrVars, Ddi_Bddarray_t *noAbstr, Ddi_Bddarray_t *prevAbstr, int *result, float timeLimit);

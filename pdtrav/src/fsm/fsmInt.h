@@ -640,6 +640,13 @@ EXTERN Ddi_Bdd_t *Pdtutil_ReadConstrain(
   Fsm_Mgr_t * fsmMgr,
   char *diagfile
 );
+EXTERN void
+FsmMgrCoiReduction(
+  Fsm_Mgr_t * fsmMgr,
+  Ddi_Varset_t * extraVars,
+  int coiLimit,
+  char *wrCoi
+);
 
 
 /**AutomaticEnd***************************************************************/
