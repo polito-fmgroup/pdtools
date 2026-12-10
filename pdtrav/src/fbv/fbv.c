@@ -6348,6 +6348,7 @@ FbvParseArgs(
             opt->trav.dynAbstr = 2;
             // opt->trav.implAbstr = 2;
             opt->trav.ternaryAbstr = 0;
+            opt->trav.itpEnToPlusImg = 0;
             break;
           case '3':
             opt->mc.lazy = 1;

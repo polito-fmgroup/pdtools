@@ -79883,7 +79883,7 @@ Ddi_AigAbstrVarsForInterpolant22 (
   double timeLimit=-1.0;
   double totTimeLimit=30.0;
   int satIncremental = ddm->settings.aig.satIncremental;
-  int doAbort = 0, sizeA, sizeB;
+  int doAbort = 0, sizeA, sizeB, nKeep0=0;
   Ddi_Bdd_t *aa=NULL;
 
   if (pAbort != NULL) *pAbort = 0;
@@ -79957,6 +79957,7 @@ Ddi_AigAbstrVarsForInterpolant22 (
     Ddi_Var_t *aV = Ddi_VararrayRead(aVars,i);
     Ddi_Var_t *auxV = Ddi_VararrayRead(auxVars,i);
     if (enAbstr && !enAbstr[i]) {  
+      nKeep0++;
       continue;
     }
     lit = Ddi_BddMakeLiteralAig(bV,1);
@@ -80007,6 +80008,8 @@ Ddi_AigAbstrVarsForInterpolant22 (
 
   aig2CnfIdClose(ddm);
 
+  int nKeep1=0;
+  
   if (doEvalAbstr>=0) {
 
     Ddi_VararrayWriteMarkWithIndex (auxVars, 1);
@@ -80021,11 +80024,12 @@ Ddi_AigAbstrVarsForInterpolant22 (
         Ddi_VararrayInsertLast(joinVars,bV);
         Ddi_VararrayInsertLast(vSubst,aV);
 	//    	printf("%s ",Ddi_VarName(bV));
+        enAbstr[i] = 0;
+        nKeep1++;
       }
       else {
-        enAbstr[i] = 0;
         if (fp!=NULL) {
-    	fprintf(fp,"%s\n",Ddi_VarName(bV));
+          fprintf(fp,"%s\n",Ddi_VarName(bV));
         }
       }
     }
@@ -80045,6 +80049,10 @@ Ddi_AigAbstrVarsForInterpolant22 (
   Ddi_Free(vSubst);
   Ddi_Free(joinVars);
 
+  Pdtutil_VerbosityMgrIf(ddm, Pdtutil_VerbLevelUsrMin_c) {
+    fprintf(dMgrO(ddm),"DYN ABSTR (M22) IS KEEPING (%d+%d=%d)/%d vars\n",
+            nKeep0, nKeep1, nKeep0+nKeep1, nCommon);
+  }
 
   Ddi_Free(myAuxVars);
   Ddi_Free(myAVars);
@@ -90977,12 +90985,11 @@ static int Minisat22MUS(
   }
 
   Pdtutil_VerbosityMgrIf(ddm, Pdtutil_VerbLevelUsrMin_c) {
-    fprintf(dMgrO(ddm),"DYN ABSTR (M22) KEPT %d/%d vars (time: %s",
-            nkeep, assumps.size(),
+    fprintf(dMgrO(ddm),"DYN ABSTR (M22) time: %s",
             util_print_time(cpuTime));
     fprintf(dMgrO(ddm)," + %s",
             util_print_time(cpuTime2));
-    fprintf(dMgrO(ddm)," + %s)\n",
+    fprintf(dMgrO(ddm)," + %s\n",
             util_print_time(cpuTime3));
   }
   
