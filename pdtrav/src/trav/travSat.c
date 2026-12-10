@@ -28778,7 +28778,7 @@ itpImgLoop(
   int doPiConstr = 0;
   float coneSplitRatio = travMgr->settings.aig.igrConeSplitRatio;
   int enConeSplit = 0 && (coneSplitRatio < 0.99);
-  int usePrevTo = 0;
+  int usePrevToStartStep = -1;
   int abstrCareVarsWithDynAbstr = 0;
   int doIncrItp=0;
 
@@ -28789,7 +28789,7 @@ itpImgLoop(
   }
   
   if (fromNewLevel >= 10) {
-    usePrevTo = fromNewLevel-10;
+    usePrevToStartStep = fromNewLevel-10;
     fromNewLevel = 0;
   }
 
@@ -28856,12 +28856,16 @@ itpImgLoop(
     int conePhase_0 = 0;
     int enFromNew = 0;
     int useCareOpt = 0;
+    int usePrevTo = 0;
     
     itpPart = Trav_MgrReadItpPart(travMgr);
     itpPartTh = Ddi_MgrReadAigItpPartTh(ddm);
-
+    
     static int nIter = 0;
 
+    if (usePrevToStartStep>=0 && step>=usePrevToStartStep)
+      usePrevTo = 1;
+    
     /* settings for this image */
 
     if (itpTravMgr->settings.tryInnerRing > 2 &&
