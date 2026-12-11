@@ -14187,8 +14187,8 @@ Trav_DeepestRingCex(
               }
               Ddi_Bdd_t *constr = Ddi_BddMakePartConjFromArray(enables);
               Ddi_Bdd_t *constr2 = Ddi_BddMakePartConjVoid(ddm);
-              int maxn=500;
-              int step = Ddi_BddPartNum(constr)/maxn;
+              int maxn=100;
+              int step = 1+Ddi_BddPartNum(constr)/maxn;
               for (int i=0; i<Ddi_BddPartNum(constr); i++) {
                 if (i%step!=0) continue;
                 Ddi_BddPartInsertLast(constr2,Ddi_BddPartRead(constr,i));
@@ -16876,7 +16876,7 @@ itpUnderEstimatePreimageIntern(
 
   Ddi_Bdd_t *bwdCone = Ddi_BddDup(itpMgr->target);
   Ddi_Bdd_t *chkCone = Ddi_BddDup(itpMgr->target);
-  Ddi_BddWriteMark (chkCone, 0);
+  Ddi_BddWriteMark (chkCone, fwd_k+bwd_k);
   Ddi_BddWriteMark (bwdCone, fwd_k);
   Ddi_BddSubstVarsAcc(bwdCone, itpMgr->ps, itpMgr->ns);
   Ddi_BddSubstVarsAcc(chkCone, itpMgr->ps, itpMgr->ns);
@@ -16954,6 +16954,7 @@ itpSimplifyRingsBwdFwd(
   Trav_Mgr_t *travMgr = itpMgr->travMgr;
   int end_i = start_i - maxIter;
   int enWeaken = travMgr->settings.aig.itpWeaken;
+  int enStrengthen = travMgr->settings.aig.itpStrengthen;
   static int chk = 0;
 
   if (end_i < 1)
@@ -16974,8 +16975,10 @@ itpSimplifyRingsBwdFwd(
       Pdtutil_Assert(myChkRings,"problem with from rings");
     }
   }
-  itpStrengthenRingsFwd(itpMgr, end_i, start_i, delta, maxFail, useRingConstr, enItpP,
+  if (enStrengthen) { 
+    itpStrengthenRingsFwd(itpMgr, end_i, start_i, delta, maxFail, useRingConstr, enItpP,
                         boundK,0);
+  }
   if (chk) {
     int myChkRings = itpCheckRingsFwd(itpMgr,end_i,start_i,0);
     printf("RING CHECK: %d\n", myChkRings);
@@ -17113,6 +17116,12 @@ itpWeakenRingsBwd(
 
       Pdtutil_Assert(!chk || !Ddi_AigSatAnd(myPrevRing, bwdFrom, NULL),
         "unsat required");
+
+      Pdtutil_VerbLevel_e verbosity = Ddi_MgrReadVerbosity(ddm);
+      Pdtutil_VerbLevel_e vNew = Pdtutil_VerbLevelUsrMed_c;
+      if (verbosity > Pdtutil_VerbLevelUsrMed_c)
+	Ddi_MgrSetVerbosity(ddm,vNew);
+
       if (useItp>0) {
         Ddi_BddSubstVarsAcc(myPrevRing, ns, ps);
         prevRingWithPsNs = Ddi_BddDup(psNs);
@@ -17152,6 +17161,7 @@ itpWeakenRingsBwd(
 	  }
         }
       }
+      Ddi_MgrSetVerbosity(ddm,verbosity);
       Ddi_Free(myCare);
       Ddi_Free(prevRingWithPsNs);
       Pdtutil_Assert(itp != NULL, "null interpolant");
@@ -17167,9 +17177,12 @@ itpWeakenRingsBwd(
         printf("ITP weakening ring [%d] - ring sz: %d", i - 1, sizeRing);
         fflush(stdout);
       }
+      Ddi_Varset_t *supp = Ddi_BddSupp(itp);
+      int ns = Ddi_VarsetNum(supp);
+      Ddi_Free(supp);
 
       Pdtutil_VerbosityLocalIf(verbosity, Pdtutil_VerbLevelUsrMed_c) {
-        printf(" -> %d %s\n", size1, size1 < sizeRing ? "[weakened]" : "");
+        printf(" -> %d (supp: %d) %s\n", size1, ns, size1 < sizeRing ? "[weakened]" : "");
       }
 
       if (size1 < sizeRing) {
@@ -17692,8 +17705,11 @@ itpStrengthenRingsIntern(
         (forceNew>1)&&(size1 < forceNew*sizeRing);
 
       if (update) {
+        Ddi_Varset_t *supp = Ddi_BddSupp(itp);
+        int ns = Ddi_VarsetNum(supp);
+        Ddi_Free(supp);
         Pdtutil_VerbosityLocalIf(verbosity, Pdtutil_VerbLevelUsrMed_c) {
-          printf(" -> %d %s\n", size1,
+          printf(" -> %d (supp: %d) %s\n", size1, ns,
                  size1 < sizeRing ? "[reduced]" : "[increased]");
         }
         Ddi_DataCopy(nextRing, itp);

@@ -4698,6 +4698,7 @@ Ddi_UnderEstimateSatCubesWithCexGen(
   Ddi_ClauseArray_t *cClauses = NULL;
   if (C!=NULL) {
     Ddi_ClauseArray_t *cClauses = Ddi_AigClauses(C,0,NULL);
+    Ddi_SatSolverAddClauses(solver,cClauses);
     Ddi_SatSolverAddClauses(solver3,cClauses);
   }
 

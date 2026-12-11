@@ -71488,7 +71488,7 @@ struct Checker : public ProofTraverser {
       nResA1.clear();
       for (i=startRoot; i<nNodes; i++) {
         if (!isRoot[i] && isCore[i]>=1) {
-          nRemappedNodes += chainWithRemap (i, 1 && (i<nNodes-1)/* enable BDD sweep */,
+          nRemappedNodes += chainWithRemap (i, 0 && (i<nNodes-1)/* enable BDD sweep */,
                                             nResA1);
         }
       }
