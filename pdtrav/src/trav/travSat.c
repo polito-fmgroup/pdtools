@@ -14055,6 +14055,8 @@ Trav_DeepestRingCex(
     }
     Ddi_Free(cex);
     cex = Ddi_BddDup(target);
+    //    Ddi_Bdd_t *ring = Ddi_BddarrayRead(fromRings, minj);
+    //    Ddi_BddAndAcc(cex,ring);
   }
   else if (minj < start_i && minj>=1) {
     Pdtutil_Assert(minj>=1,"problem with ring index");

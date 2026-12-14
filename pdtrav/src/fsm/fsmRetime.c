@@ -6231,7 +6231,25 @@ retimePeriferalLatches(
     char suffix[4];
     Ddi_Vararray_t *newPiVars;
     Ddi_Bddarray_t *newPiLits;
-
+    // check property component 
+    {
+      int iProp = Ddi_BddarrayNum(initStub)-1;
+      int iConstr = Ddi_BddarrayNum(initStub)-2;
+      if ((iConstr>=0) &&
+          (Ddi_VararrayRead(ps,iProp)==pvarPs) &&
+          (Ddi_VararrayRead(ps,iConstr)==cvarPs)) {
+        Ddi_Bdd_t *check = Ddi_BddNot(Ddi_BddarrayRead(initStub,iProp));
+        Ddi_BddAndAcc(check,Ddi_BddarrayRead(initStub,iConstr));
+        if (!Ddi_AigSat(check)) {
+          // property holds - replace with constant
+          Ddi_Bdd_t *newProp = Ddi_BddMakeConstAig(ddm, 1);
+          Ddi_BddarrayWrite(initStub,iProp,newProp);
+          Ddi_Free(newProp);
+        }
+        Ddi_Free(check);
+      }
+    }
+    
     sprintf(suffix, "%d", fsmMgr->stats.initStubSteps);
     newPiVars = makeAigVars ?
       Ddi_VararrayMakeNewAigVars(pi, "PDT_STUB_PI", suffix) :
