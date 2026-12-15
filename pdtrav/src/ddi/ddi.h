@@ -1629,7 +1629,7 @@ EXTERN int Ddi_PdrCubeLitIsNoInit(Ddi_PdrMgr_t *pdrMgr, int lit);
 EXTERN Ddi_Clause_t *Ddi_GeneralizeClause(Ddi_SatSolver_t *solver, Ddi_Clause_t *cl, unsigned char *enAbstr, int nAbstr, int *initLits, int useInduction);
 EXTERN int Ddi_UnderEstimateUnsatCoreByCexGen(Ddi_Bdd_t *f, Ddi_Bdd_t *cone, Ddi_Vararray_t *vars, unsigned char *enAbstr, int maxIter, int *result);
 EXTERN Ddi_Bdd_t *
-Ddi_UnderEstimateSatCubesWithCexGen(Ddi_Bdd_t *A,Ddi_Bdd_t *B,Ddi_Bdd_t *C,Ddi_Vararray_t *vars,int maxIter,int doGen,int *result);
+Ddi_UnderEstimateSatCubesWithCexGen(Ddi_Bdd_t *A,Ddi_Bdd_t *B,Ddi_Bdd_t *C,Ddi_Vararray_t *vars,int maxIter,int doGen,int blockNeg,int *result);
 EXTERN Ddi_Bdd_t *Ddi_AigInterpolantByGenClauses(Ddi_Bdd_t *a, Ddi_Bdd_t *b, Ddi_Bdd_t *care, Ddi_Bdd_t *careA, Ddi_Vararray_t *ps, Ddi_Vararray_t *ns, Ddi_Bdd_t *init, Ddi_Vararray_t *globVars,   Ddi_Vararray_t *dynAbstrCut, Ddi_Vararray_t *dynAbstrAux, Ddi_Bddarray_t *dynAbstrCutLits, int maxIter, int useInduction, int *result);
 EXTERN Ddi_Bdd_t *Ddi_AigInterpolantByGenClausesSimple(Ddi_Bdd_t *a, Ddi_Bdd_t *b, int maxIter, int *result);
 EXTERN Ddi_Bddarray_t *Ddi_AigAbstrRefineCegarPba(Ddi_Bdd_t *f, Ddi_Vararray_t *abstrVars, Ddi_Bddarray_t *noAbstr, Ddi_Bddarray_t *prevAbstr, int *result, float timeLimit);

@@ -4667,11 +4667,12 @@ Ddi_UnderEstimateSatCubesWithCexGen(
   Ddi_Vararray_t *vars,
   int maxIter,
   int doGen,
+  int blockNeg,
   int *result
 )
 {
   Ddi_Mgr_t *ddm = Ddi_ReadMgr(A);
-  int j, jj, Sat, Fail=0, nVars = Ddi_VararrayNum(vars);
+  int j, jj, Sat, Fail=0;
 
   Ddi_SatSolver_t *solver = Ddi_SatSolverAlloc();
   Ddi_SatSolver_t *solver2 = Ddi_SatSolverAlloc();
@@ -4681,8 +4682,12 @@ Ddi_UnderEstimateSatCubesWithCexGen(
 
   Pdtutil_VerbLevel_e verbosity = Ddi_MgrReadVerbosity (ddm);
 
+  if (vars!=NULL) {
+    Ddi_Free(abVars);
+    abVars = Ddi_VararrayDup(vars);
+  }
   Ddi_VararrayIntersectAcc(abVars,bVars);
-
+  
   DdiAig2CnfIdInit(ddm);
 
   Ddi_Clause_t *BvarsCl = Ddi_ClauseFromVararray(bVars);
@@ -4764,7 +4769,7 @@ Ddi_UnderEstimateSatCubesWithCexGen(
           else
             useCube=0;
         }
-        if (!Ddi_SatSolve(solver2,clCube,-1)) {
+        if (blockNeg && !Ddi_SatSolve(solver2,clCube,-1)) {
           nBlockedNeg++;
           useCube=0;
         }

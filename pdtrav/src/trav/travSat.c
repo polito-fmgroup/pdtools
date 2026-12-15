@@ -13882,7 +13882,7 @@ Trav_DeepestRingCex(
   Ddi_Vararray_t *nsSupp = Ddi_BddSuppVararray(target);
 
   Ddi_VararrayIntersectAcc(nsSupp, itpMgr->ns);
-  int tryAgain = 0, maxExpand = hintVars==NULL?1:0, maxExpandToMin = hintVars==NULL?1:0;
+  int tryAgain = 0, maxExpand = hintVars==NULL?1:0, maxExpandToMin = hintVars==NULL?0:0;
   int useItp = 0;
   int nIter = useItp?10:1;
   Ddi_Bdd_t *targetDup = Ddi_BddDup(target); 
@@ -14268,9 +14268,18 @@ Trav_DeepestRingCex(
 
     Ddi_Free(cex);
 
-    cex = Ddi_AigExistProjectByGenClauses(targetDup,
-          f_jj, f_jj, nv, 10 /**doGen*/, 0, &res);
-
+    Ddi_Bdd_t *f_jjDup = Ddi_BddDup(f_jj);
+    Ddi_BddCofactorAcc(f_jjDup, pvarNs, 1);
+    Ddi_BddCofactorAcc(f_jjDup, cvarNs, 1);
+#if 0
+    cex = Ddi_AigExistProjectByGenClauses(myTarget,
+          f_jjDup, f_jjDup, nv, 10 /**doGen*/, 0, &res);
+#else
+    cex = Ddi_UnderEstimateSatCubesWithCexGen(f_jjDup,
+            myTarget,NULL,itpMgr->ns,1,0,0,NULL);
+    Ddi_BddSetAig(cex);
+#endif
+    Ddi_Free(f_jjDup);
     Ddi_Free(nv);
     Ddi_Free(myTarget);
   }
@@ -16921,7 +16930,7 @@ itpUnderEstimatePreimageIntern(
   if (sat) {
     int res=0;
     preimg = Ddi_UnderEstimateSatCubesWithCexGen(fwdRel,
-               bwdCone,chkCone,itpMgr->ns,nIter,doGen,&res);
+               bwdCone,chkCone,NULL,nIter,doGen,1,&res);
     printf("UnderEstimate res: %d\n", res);
   }
   Ddi_Free(one);
