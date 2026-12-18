@@ -14021,7 +14021,7 @@ Trav_DeepestRingCex(
     minj++;
   }
   useRewind = 0;
-  if (minj < start_i && minj>=1) {
+  if (minj <= start_i && minj>=1) {
     static int save_start_i = -1;
     static int save_minj = -1;
     static int repeated = 0;
@@ -14159,52 +14159,14 @@ Trav_DeepestRingCex(
             Ddi_AigAndCubeAcc(cex_i, cex);
           }
           if (subsetByEnables) {
-            Ddi_Bddarray_t *enables = NULL;
-#if 0
-            enables = Ddi_FindAigIte(cex_i,-1);
-            if (enables==NULL) {
-              enables = Ddi_BddarrayAlloc(ddm, 0);
-            }
-#endif
-            Ddi_Bddarray_t *xors = Ddi_AigFindXors(cex_i,NULL,0);
-            if (xors!=NULL) {
-              if (enables==NULL)
-                enables = Ddi_BddarrayDup(xors);
-              else
-                Ddi_BddarrayAppend(enables,xors);
-              Ddi_Free(xors);
-            }
-            if (Ddi_BddarrayNum(enables)==0) {
-              subsetByEnables = 0;
-            }
-            else {  
-              Ddi_Bddarray_t *constEnables = Ddi_BddarrayDup(enables);
-              Ddi_AigarrayConstrainCubeAcc(constEnables,cex);
-              for (int i=0; i<Ddi_BddarrayNum(enables); i++) {
-                Ddi_Bdd_t *ec_i = Ddi_BddarrayRead(constEnables,i);
-                if (Ddi_BddIsZero(ec_i)) {
-                  Ddi_Bdd_t *e_i = Ddi_BddarrayRead(enables,i);
-                  Ddi_BddNotAcc(e_i);
-                }
-              }
-              Ddi_Bdd_t *constr = Ddi_BddMakePartConjFromArray(enables);
-              Ddi_Bdd_t *constr2 = Ddi_BddMakePartConjVoid(ddm);
-              int maxn=100;
-              int step = 1+Ddi_BddPartNum(constr)/maxn;
-              for (int i=0; i<Ddi_BddPartNum(constr); i++) {
-                if (i%step!=0) continue;
-                Ddi_BddPartInsertLast(constr2,Ddi_BddPartRead(constr,i));
-              }
-              Ddi_BddSetAig(constr2);
-              Ddi_BddAndAcc(cex_i,constr2);
-              Ddi_AigStructRedRemAcc (cex_i,NULL);
-              Ddi_Free(constr);
-              Ddi_Free(constr2);
-              Ddi_Free(constEnables);
-            }
-              Ddi_Free(enables);
-          }
-          if (subsetByEnables) {
+            Ddi_Bdd_t *cexIte = Ddi_AigSubsetByIteOrXor (cex_i,cex,1,100);
+            Ddi_Free(cex);
+            cex = Ddi_AigSatAndWithCexAndAbort(cexIte,
+                                               care, NULL, NULL, 100, NULL);
+            Ddi_Bdd_t *cexIteAndXor = Ddi_AigSubsetByIteOrXor (cexIte,cex,0,100);
+            Ddi_Free(cexIte);
+            Ddi_Free(cex_i);
+            cex_i = cexIteAndXor;
           }
           else if (subsetByAntecedents) {
             Ddi_Free(cex_i);
@@ -14275,9 +14237,23 @@ Trav_DeepestRingCex(
     cex = Ddi_AigExistProjectByGenClauses(myTarget,
           f_jjDup, f_jjDup, nv, 10 /**doGen*/, 0, &res);
 #else
-    cex = Ddi_UnderEstimateSatCubesWithCexGen(f_jjDup,
-            myTarget,NULL,itpMgr->ns,1,0,0,NULL);
-    Ddi_BddSetAig(cex);
+    if (subsetByEnables) {
+      cex = Ddi_AigSatAndWithCexAndAbort(myTarget,
+            f_jjDup, NULL, NULL, 100, NULL);
+      Ddi_Bdd_t *cexIte = Ddi_AigSubsetByIteOrXor (myTarget,cex,1,100);
+      Ddi_Free(cex);
+      cex = Ddi_AigSatAndWithCexAndAbort(cexIte,
+            f_jjDup, NULL, NULL, 100, NULL);
+      Ddi_Bdd_t *cexIteAndXor = Ddi_AigSubsetByIteOrXor (cexIte,cex,0,100);
+      Ddi_Free(cexIte);
+      Ddi_Free(cex);
+      cex = cexIteAndXor;
+    }
+    else {
+      cex = Ddi_UnderEstimateSatCubesWithCexGen(f_jjDup,
+              myTarget,NULL,itpMgr->ns,1,0,0,NULL);
+      Ddi_BddSetAig(cex);
+    }
 #endif
     Ddi_Free(f_jjDup);
     Ddi_Free(nv);
@@ -15443,41 +15419,48 @@ growConeBwdSplit(
   itpMgrFindOrAddTimeFrames(itpMgr,nFrames,timeMark,0);
 
   if ((useBwdRings && (nFrames >= useBwdRings)) ||
-      igrUseRings > 0 && (start_i - end_i) > igrUseRings) {
-    int step = useRingsMultiple ? (start_i - end_i) / 3:
-      (start_i - end_i) / 2;
-    if (step==0) step++;
-    if (igrUseRingsStep>0) {
-      if (igrUseRingsStep<step)
-        step = igrUseRingsStep;
-      igrUseRingsStep = step;
-    }
-
-    int my_end_i = end_i + (useForImage?0:1);
-    int i0 = my_end_i + step;       
-    int i1 = i0 - (i0 - my_end_i) / 4;
-    int ii;
-    int sizeMin = -1, sizeCurr;
-
-    Pdtutil_Assert(i0 <= start_i && i0 >= end_i, "wrong ring index");
-    Pdtutil_Assert(i1 <= start_i && i1 >= end_i, "wrong ring index");
-    if (andWithRing_i<0) {
-      int sizeI1, limit = (i0-end_i)/2;
-      while (Ddi_BddarrayNum(itpMgr->fromRings) > i0) {
-        sizeCurr = Ddi_BddSize(Ddi_BddarrayRead(itpMgr->fromRings, i0));
-        sizeI1 = Ddi_BddSize(Ddi_BddarrayRead(itpMgr->fromRings, i1));
-        if (sizeCurr>sizeI1/5 || i0==limit) break;
-        i0--;
-        i1 = i0 - (i0 - end_i) / 4;
+      igrUseRings > 0 && (start_i - end_i) >= igrUseRings) {
+    if ((start_i-end_i)==1) {
+      if (andWithRing_i<0) {
+        andWithRing_i = start_i;
       }
-      for (ii = i0; ii >= i1; ii--) {
-	if (Ddi_BddarrayNum(itpMgr->fromRings) > ii) {
-	  sizeCurr = Ddi_BddSize(Ddi_BddarrayRead(itpMgr->fromRings, ii));
-	  if (sizeMin < 0 || (sizeMin > sizeCurr)) {
-	    sizeMin = sizeCurr;
-	    andWithRing_i = ii;
-	  }
-	}
+    }
+    else { 
+      int step = useRingsMultiple ? (start_i - end_i) / 3:
+        (start_i - end_i) / 2;
+      if (step==0) step++;
+      if (igrUseRingsStep>0) {
+        if (igrUseRingsStep<step)
+          step = igrUseRingsStep;
+        igrUseRingsStep = step;
+      }
+
+      int my_end_i = end_i + (useForImage?0:1);
+      int i0 = my_end_i + step;       
+      int i1 = i0 - (i0 - my_end_i) / 4;
+      int ii;
+      int sizeMin = -1, sizeCurr;
+
+      Pdtutil_Assert(i0 <= start_i && i0 >= end_i, "wrong ring index");
+      Pdtutil_Assert(i1 <= start_i && i1 >= end_i, "wrong ring index");
+      if (andWithRing_i<0) {
+        int sizeI1, limit = (i0-end_i)/2;
+        while (Ddi_BddarrayNum(itpMgr->fromRings) > i0) {
+          sizeCurr = Ddi_BddSize(Ddi_BddarrayRead(itpMgr->fromRings, i0));
+          sizeI1 = Ddi_BddSize(Ddi_BddarrayRead(itpMgr->fromRings, i1));
+          if (sizeCurr>sizeI1/5 || i0==limit) break;
+          i0--;
+          i1 = i0 - (i0 - end_i) / 4;
+        }
+        for (ii = i0; ii >= i1; ii--) {
+          if (Ddi_BddarrayNum(itpMgr->fromRings) > ii) {
+            sizeCurr = Ddi_BddSize(Ddi_BddarrayRead(itpMgr->fromRings, ii));
+            if (sizeMin < 0 || (sizeMin > sizeCurr)) {
+              sizeMin = sizeCurr;
+              andWithRing_i = ii;
+            }
+          }
+        }
       }
     }
   }
@@ -15703,7 +15686,7 @@ growConeBwdSplit(
       }
     }
     
-    if (igrUseRings && i > 1 && (andWithRing_i == i ||
+    if (igrUseRings && i > 0 && (andWithRing_i == i ||
                                  0&&(abs(andWithRing_i-i)<4))
 	|| 0&&(split_i >= 0 && i == split_i)) {
       if (itpMgr->fromRings!=NULL && Ddi_BddarrayNum(itpMgr->fromRings)>i) {
@@ -32748,10 +32731,9 @@ itpImgLoop(
     if (itpTravMgr->to != NULL) {
 
       if (1 && itpTravMgr->settings.storeRings && (itpMgr->nRings > step)) {
-        Ddi_Bdd_t *oldFrom = Ddi_BddarrayRead(itpMgr->fromRings, step);
-	/* old from here @@@ */
-        // Ddi_Bdd_t *oldFrom =
-        //             Ddi_BddDup(Ddi_BddarrayRead(itpMgr->fromRings,step));
+	/* old from here: keep it as Ddi_AigInductiveImgPlus modifies it */
+        Ddi_Bdd_t *oldFrom =
+                     Ddi_BddDup(Ddi_BddarrayRead(itpMgr->fromRings,step));
         //Ddi_Bdd_t *oldFrom = Ddi_BddarrayRead(itpMgr->reachedRings,step);
 	itpTravMgr->prevStoredFrom = Ddi_BddDup(oldFrom);
 
@@ -32790,7 +32772,7 @@ itpImgLoop(
           Pdtutil_Assert(Ddi_BddIncluded(itpTravMgr->to, oldFrom),
             "img problem in from rings");
         }
-        //        Ddi_Free(oldFrom);
+        Ddi_Free(oldFrom);
 
       }
       //      if (itpMgr->nPdrRings>step) {

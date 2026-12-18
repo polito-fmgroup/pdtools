@@ -2438,6 +2438,60 @@ Ddi_AigSatNnfAbstrPba (
      return f;
 }
 
+
+/**Function********************************************************************
+  Synopsis    [Operate compose]
+  Description [Operate compose]
+  SideEffects []
+  SeeAlso     []
+******************************************************************************/
+Ddi_Bdd_t *
+Ddi_AigSubsetByIteOrXor (
+  Ddi_Bdd_t *f,
+  Ddi_Bdd_t *cube,
+  int useIte,
+  int maxn
+)
+{
+  Ddi_Mgr_t *ddm = Ddi_ReadMgr(f);
+  Ddi_Bddarray_t *ctrl = useIte ? Ddi_FindAigIte(f,-1) :
+    Ddi_AigFindXors(f,NULL,0);
+  if (ctrl==NULL || Ddi_BddarrayNum(ctrl)==0)
+      return Ddi_BddDup(f);
+
+  Ddi_Bddarray_t *constCtrl = Ddi_BddarrayDup(ctrl);
+  Ddi_AigarrayConstrainCubeAcc(constCtrl,cube);
+  for (int i=0; i<Ddi_BddarrayNum(ctrl); i++) {
+    Ddi_Bdd_t *cc_i = Ddi_BddarrayRead(constCtrl,i);
+    if (Ddi_BddIsZero(cc_i)) {
+      Ddi_Bdd_t *c_i = Ddi_BddarrayRead(ctrl,i);
+      Ddi_BddNotAcc(c_i);
+    }
+  }
+  Ddi_Bdd_t *constr = Ddi_BddMakePartConjFromArray(ctrl);
+  Ddi_Bdd_t *constr2 = Ddi_BddMakePartConjVoid(ddm);
+  int step = 1+Ddi_BddPartNum(constr)/maxn;
+#if 0
+  for (int i=0; i<Ddi_BddPartNum(constr); i++) {
+    if (i%step!=0) continue;
+    Ddi_BddPartInsertLast(constr2,Ddi_BddPartRead(constr,i));
+  }
+#else
+  for (int i=Ddi_BddPartNum(constr)-1; i>=0 && maxn>0; i--,maxn--) {
+    Ddi_BddPartInsertLast(constr2,Ddi_BddPartRead(constr,i));
+  }
+#endif
+ Ddi_BddSetAig(constr2);
+  Ddi_Bdd_t *fSubs = Ddi_BddAnd(f,constr2);
+  Ddi_AigStructRedRemAcc (fSubs,NULL);
+  Ddi_Free(constr);
+  Ddi_Free(constr2);
+  Ddi_Free(constCtrl);
+  Ddi_Free(ctrl);
+  return fSubs;
+}
+
+
 /**Function********************************************************************
   Synopsis    [Operate compose]
   Description [Operate compose]

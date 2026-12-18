@@ -670,6 +670,13 @@ Ddi_AigSatNnfAbstrPba (
   Ddi_Vararray_t *ps,
   Ddi_Vararray_t *ns
 );
+EXTERN Ddi_Bdd_t *
+Ddi_AigSubsetByIteOrXor (
+  Ddi_Bdd_t *f,
+  Ddi_Bdd_t *cube,
+  int useIte,
+  int maxn
+);
 EXTERN Ddi_Bdd_t *Ddi_AigSatNnfSubset (Ddi_Bdd_t *f, Ddi_Bdd_t *g, Ddi_Bdd_t *care);
 EXTERN Ddi_Bdd_t *
 Ddi_AigNnfStats (
