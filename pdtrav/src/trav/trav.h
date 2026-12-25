@@ -1179,6 +1179,7 @@ EXTERN int Trav_TravIgrPdrVerif(
 EXTERN Ddi_Bdd_t *Trav_DeepestRingCex(
   Trav_Mgr_t * travMgr,
   Fsm_Mgr_t * fsmMgr,
+  int iter,
   Ddi_Bdd_t * myTarget,
   Ddi_Bdd_t * invarspec,
   Ddi_Bddarray_t * fromRings,

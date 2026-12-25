@@ -11800,7 +11800,9 @@ invarDecompVerif(
   int useFullPropAsConstr=0&&(opt->pre.specDecompCore>0);
   int igrFpRing = -1;
   int useRplusAsConstr = 0&&opt->trav.itpGfp>=1;
+  int useProvedPropAsConstr = 1;
   int useRplusAsCareWithItp = 0&&opt->trav.itpGfp>=1;
+  Ddi_Bdd_t *propVerified = NULL;
   
   /**********************************************************************/
   /*                        Create DDI manager                          */
@@ -13062,6 +13064,7 @@ invarDecompVerif(
     Ddi_Free(l);
   }
 
+  propVerified = Ddi_BddMakeConstAig(ddiMgr, 1);
   for (k = done = 0; !done &&
     (opt->pre.specDecompCore || k < Ddi_BddarrayNum(pArray)); k++) {
     char name[100];
@@ -13269,6 +13272,9 @@ invarDecompVerif(
 
         Ddi_BddAndAcc(myTarget, savedInvarspec);
         Ddi_BddCofactorAcc(myTarget, pvarPs, 1);
+
+        Ddi_BddAndAcc(myTarget,propVerified);
+
         Ddi_BddCofactorAcc(myCare, pvarPs, 1);
         Ddi_BddSwapVarsAcc(myTarget, ps2, ns2);
         Ddi_BddSubstVarsAcc(myCare, ps2, ns2);
@@ -13323,7 +13329,7 @@ invarDecompVerif(
             if (lookBwd && jj >= 1) {
               int fullTarget = 0;
               Ddi_Bdd_t *inWindow =
-                Trav_DeepestRingCex(travMgrAig, fsmMgr2,
+                Trav_DeepestRingCex(travMgrAig, fsmMgr2, k,
                   myTarget, invarspec, fromRings, jj, genCubes,
                                     hintVars,NULL /*&fullTarget*/,
                                     doRunItp,
@@ -13672,6 +13678,7 @@ invarDecompVerif(
     if (deltaProp==NULL) {
       deltaProp = Ddi_BddDup(Ddi_BddarrayRead(pArray, 0));
     }
+    Ddi_Bdd_t *propUsedAsConstr = Ddi_BddDup(propVerified);
     
     int computeTotProp = 0;
     if (computeTotProp) {
@@ -13808,6 +13815,10 @@ invarDecompVerif(
       }
       Pdtutil_Assert(iConstr2 >= 0, "missing constr in delta");
       deltaConstr = Ddi_BddarrayRead(delta, iConstr2);
+      if (useProvedPropAsConstr && !Ddi_BddIsOne(propUsedAsConstr)) {
+        Ddi_BddAndAcc(deltaConstr, propUsedAsConstr);
+      }
+
       if (useRplusAsConstr) {
         Ddi_BddAndAcc(deltaConstr, myInvar);
         Fsm_MgrSetConstraintBDD(fsmMgr2,myInvar);
@@ -13847,6 +13858,7 @@ invarDecompVerif(
       }
     }
 
+    Ddi_Free(propUsedAsConstr);
     Ddi_Free(pVars);
     Ddi_Free(psVars);
 
@@ -13931,6 +13943,7 @@ invarDecompVerif(
         /* property failed */
         if (!multiProp) {
           verificationResult = 1;
+          Ddi_Free(propVerified);
           Fsm_MgrQuit(fsmMgr2);
           goto quitMem;
         }
@@ -14274,6 +14287,7 @@ invarDecompVerif(
       printf("Property PASSED\n");
       totProved += clustSize;
       Ddi_Bdd_t *r = Trav_MgrReadReached(travMgrAig);
+      Ddi_BddAndAcc(propVerified,deltaProp);
 
       if (Trav_MgrReadAssume(travMgrAig) != NULL) {
         assumeConstr = Ddi_BddDup(Trav_MgrReadAssume(travMgrAig));
@@ -14651,6 +14665,7 @@ invarDecompVerif(
     //    fsmMgr3 = Fsm_MgrDup(fsmMgr2);
     Fsm_MgrQuit(fsmMgr2);
   }
+  Ddi_Free(propVerified);
 
   if (pdrClauses != NULL) {
     int i;
@@ -19769,7 +19784,7 @@ FbvGetSpec(
 	  printf("target bwd reachable from target\n");
 	}
       }
-      // Ddi_BddOrAcc(deltaTarget1,deltaTarget2);
+      Ddi_BddOrAcc(deltaTarget1,deltaTarget2);
 
       if (0) {
 	int i;

@@ -13822,6 +13822,7 @@ Ddi_Bdd_t *
 Trav_DeepestRingCex(
   Trav_Mgr_t * travMgr /* Traversal Manager */ ,
   Fsm_Mgr_t * fsmMgr,
+  int iter,
   Ddi_Bdd_t * target,
   Ddi_Bdd_t * invarspec,
   Ddi_Bddarray_t * fromRings,
@@ -14031,7 +14032,7 @@ Trav_DeepestRingCex(
     else {
       repeated = 0;
     }
-    if (repeated > 1) {
+    if (repeated > 2) {
       useRewind = 1;
     }
     save_start_i = start_i;
@@ -14159,11 +14160,15 @@ Trav_DeepestRingCex(
             Ddi_AigAndCubeAcc(cex_i, cex);
           }
           if (subsetByEnables) {
+            int k = iter;
+            int nConstr = 100;
+            while (nConstr>=5 && k>0)
+              nConstr *= 0.8;
             Ddi_Bdd_t *cexIte = Ddi_AigSubsetByIteOrXor (cex_i,cex,1,100);
             Ddi_Free(cex);
             cex = Ddi_AigSatAndWithCexAndAbort(cexIte,
                                                care, NULL, NULL, 100, NULL);
-            Ddi_Bdd_t *cexIteAndXor = Ddi_AigSubsetByIteOrXor (cexIte,cex,0,100);
+            Ddi_Bdd_t *cexIteAndXor = Ddi_AigSubsetByIteOrXor (cexIte,cex,0,nConstr);
             Ddi_Free(cexIte);
             Ddi_Free(cex_i);
             cex_i = cexIteAndXor;
@@ -14238,13 +14243,17 @@ Trav_DeepestRingCex(
           f_jjDup, f_jjDup, nv, 10 /**doGen*/, 0, &res);
 #else
     if (subsetByEnables) {
+      int k = iter;
+      int nConstr = 100;
+      while (nConstr>=5 && k>0)
+        nConstr *= 0.8;
       cex = Ddi_AigSatAndWithCexAndAbort(myTarget,
             f_jjDup, NULL, NULL, 100, NULL);
-      Ddi_Bdd_t *cexIte = Ddi_AigSubsetByIteOrXor (myTarget,cex,1,100);
+      Ddi_Bdd_t *cexIte = Ddi_AigSubsetByIteOrXor (myTarget,cex,1,nConstr);
       Ddi_Free(cex);
       cex = Ddi_AigSatAndWithCexAndAbort(cexIte,
             f_jjDup, NULL, NULL, 100, NULL);
-      Ddi_Bdd_t *cexIteAndXor = Ddi_AigSubsetByIteOrXor (cexIte,cex,0,100);
+      Ddi_Bdd_t *cexIteAndXor = Ddi_AigSubsetByIteOrXor (cexIte,cex,0,nConstr);
       Ddi_Free(cexIte);
       Ddi_Free(cex);
       cex = cexIteAndXor;
@@ -33694,7 +33703,8 @@ interpolantInnerLoop(
 
   if (rOut != NULL) {
     if ((*pAbort) && travMgr->settings.ints.igrSingleRewind > 0) {
-      *pAbort = 0;
+      //      *pAbort = 0;
+      itpMgr->stats.itpOutOfLimits=1;
       Ddi_Bdd_t *r = Ddi_BddSubstVars(
         Trav_MgrReadReached(travMgr),itpMgr->ps,itpMgr->ns);
       Ddi_Bddarray_t *fromRings = itpMgr->fromRings;
@@ -33704,7 +33714,7 @@ interpolantInnerLoop(
         Ddi_BddarrayInsertLast(fromRings,myOne);
         Ddi_Free(myOne);
       }
-      while (step<Ddi_BddarrayNum(fromRings)) {
+      while (step<(Ddi_BddarrayNum(fromRings)-1)) {
         Ddi_Bdd_t *f_step = Ddi_BddarrayRead(fromRings,step);
         if (Ddi_BddIsOne(f_step)) {
           Ddi_DataCopy(f_step,r);
@@ -45748,7 +45758,7 @@ itpOutOfLimits(
   Trav_ItpMgr_t * itpMgr
 )
 {
-
+  if (itpMgr->stats.itpOutOfLimits) return 1;
   if (itpMgr->time_limit > 0 && (util_cpu_time() > itpMgr->time_limit)) {
     Pdtutil_VerbosityMgrIf(itpMgr->travMgr, Pdtutil_VerbLevelUsrMed_c) {
       fprintf(tMgrO(itpMgr->travMgr), "Time limit reached.\n");

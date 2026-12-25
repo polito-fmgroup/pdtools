@@ -291,6 +291,7 @@ struct Trav_Settings_s {
     int igrFpRing;
     Ddi_ClauseArray_t **timeFrameClauses;
     int doAbstrRefinedTo;
+    int decompCoreIter;
   } ints;
 
 };

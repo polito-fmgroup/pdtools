@@ -346,6 +346,7 @@ Trav_MgrInit(
   travMgr->settings.ints.nPdrFrames = 0;
   travMgr->settings.ints.fixPointTimeFrame = 0;
   travMgr->settings.ints.doAbstrRefinedTo = 0;
+  travMgr->settings.ints.decompCoreIter = 0;
   travMgr->settings.ints.suspendFrame = 0;
   travMgr->settings.ints.timeFrameClauses = NULL;
   travMgr->settings.ints.itpBmcBoundFirst = -1;
